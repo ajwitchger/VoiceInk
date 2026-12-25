@@ -61,6 +61,14 @@ run() {
     print -r -- "$out" >> "$D/output.log"
 }
 
+# As `run`, but the script's output is a terminal.
+run_tty() {
+    local script="$1"; shift
+    out="$(command script -q /dev/null zsh "$SRC/$script" "$@" </dev/null 2>&1)"
+    rc=$?
+    print -r -- "$out" >> "$D/output.log"
+}
+
 stub_identity() { stub security "print '  1) $SHA_A \"VoiceInk Local Signing\"'; print '     1 valid identities found'"; }
 
 # ---- Signing ----
@@ -109,6 +117,69 @@ setup_failure_removes_key() {
     assert_rc 1
     assert_called '^security find-certificate'
     assert_eq "files left in TMPDIR" "$(find "$TMPDIR" -type f | wc -l | tr -d ' ')" 0
+}
+
+# ---- Progress display ----
+
+progress_wording() {
+    line() { (source "$SRC/lib.sh"; progress_line "$@"); }
+    assert_eq "part way" "$(line 72 175 3 80)" "  [████████░░░░░░░░░░░░]  41%  1m12s of about 2m55s"
+    assert_eq "quiet" "$(line 72 175 45 80)" "  [████████░░░░░░░░░░░░]  41%  1m12s of about 2m55s, quiet for 45s"
+    assert_eq "overdue" "$(line 200 175 0 80)" "  [███████████████████░]  99%  3m20s, past last time's 2m55s"
+    assert_eq "first time" "$(line 9 0 0 80)" "  9s so far (first run, no estimate)"
+    assert_eq "longest text at 80 columns" "$(line 1200 659 615 80)" \
+        "  [███████████████████░]  99%  20m0s, past last time's 10m59s, quiet for 10m15s"
+    assert_eq "narrow terminal" "$(line 72 175 0 20)" "  [████████░░░░░░░░"
+}
+
+progress_on_terminal() {
+    verify_env
+    export PROGRESS_DELAY=0
+    mkdir "$STATE_DIR/durations"
+    print 100 >| "$STATE_DIR/durations/verify-build"
+    stub make 'sleep 1.5; cp -R "$FX/built.app" "$FX/home/Downloads/VoiceInk.app"'
+    run_tty verify.sh "$TREE"
+    assert_rc 0
+    assert_contains "1s of about 1m40s"
+    # The bar is erased before the next message.
+    assert_contains $'\r\e[K🔍 Checking the build'
+    [[ "$(<"$STATE_DIR/durations/verify-build")" == [1-9] ]] || fail "the new duration was not saved"
+}
+
+progress_without_terminal() {
+    verify_env
+    export PROGRESS_DELAY=0
+    stub make 'sleep 1.5; cp -R "$FX/built.app" "$FX/home/Downloads/VoiceInk.app"'
+    run verify.sh "$TREE"
+    assert_rc 0
+    assert_not_contains "so far"
+    assert_not_contains $'\r'
+    assert_exists "$STATE_DIR/durations/verify-build"
+}
+
+# A failed step usually ends early, so its time must not become the next estimate.
+progress_failed_step() {
+    verify_env
+    export PROGRESS_DELAY=0
+    mkdir "$STATE_DIR/durations"
+    print 100 >| "$STATE_DIR/durations/verify-build"
+    stub make 'sleep 1.5; print "error: broken"; exit 2'
+    run_tty verify.sh "$TREE"
+    assert_rc 1
+    assert_contains "error: broken"
+    assert_contains "The build failed."
+    assert_file "$STATE_DIR/durations/verify-build" 100
+}
+
+progress_health_check() {
+    install_env
+    export HEALTH_SECONDS=2 PROGRESS_DELAY=0
+    run_tty install.sh install
+    assert_rc 0
+    assert_contains "1s so far"
+    assert_contains "Installed VoiceInk 2."
+    # The check's own result must not pick up the progress text.
+    assert_not_contains "health check"
 }
 
 # ---- Speech engine ----
@@ -1257,6 +1328,7 @@ typeset -ga SCENARIOS=(
     update_disables_upstream_push update_reverifies_older_sync update_retries_install update_gets_metal_toolchain
     doctor_reads_upstream_floors doctor_changes_nothing status_reports_versions
     update_after_adopted_sync_and_commit
+    progress_wording progress_on_terminal progress_without_terminal progress_failed_step progress_health_check
 )
 (( $# )) && SCENARIOS=("$@")
 

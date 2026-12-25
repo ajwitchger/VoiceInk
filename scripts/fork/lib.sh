@@ -1,6 +1,8 @@
 #!/usr/bin/env zsh
 # Shared settings and helpers for the fork update scripts. Every path can be overridden for tests.
 set -uo pipefail
+zmodload zsh/datetime zsh/zselect
+zmodload -F zsh/stat b:zstat
 # Not set -e: zsh 5.9 would skip EXIT traps inside functions.
 trap 'exit $?' ZERR
 # If the reader of our output goes away (`just update | head`), finish, or stop and undo, without output.
@@ -32,6 +34,92 @@ record_get() {
 }
 
 xcode_build() { xcodebuild -version 2>/dev/null | awk '/^Build version/ { print $3 }'; }
+
+# ---- Progress display ----
+
+# Steps that finish sooner than this many seconds show no progress.
+PROGRESS_DELAY="${PROGRESS_DELAY:-2}"
+
+# 75 -> 1m15s
+short_time() {
+    if (( $1 < 60 )); then print -rn -- "$1s"; else print -rn -- "$(( $1 / 60 ))m$(( $1 % 60 ))s"; fi
+}
+
+# progress_line ELAPSED EXPECTED QUIET COLUMNS: EXPECTED is 0 if unknown; QUIET is the time since the last output.
+progress_line() {
+    local -i elapsed=$1 expected=$2 quiet=$3 columns=$4 percent filled
+    local text none=""
+    if (( expected )); then
+        percent=$(( elapsed * 100 / expected ))
+        # Only an estimate, so never claim to be finished.
+        (( percent < 100 )) || percent=99
+        filled=$(( percent / 5 ))
+        text="  [${(l:filled::█:)none}${(l:20 - filled::░:)none}]  $percent%  $(short_time $elapsed)"
+        if (( elapsed > expected )); then
+            text+=", past last time's $(short_time $expected)"
+        else
+            text+=" of about $(short_time $expected)"
+        fi
+    else
+        text="  $(short_time $elapsed) so far (first run, no estimate)"
+    fi
+    (( quiet < 10 )) || text+=", quiet for $(short_time $quiet)"
+    # A wrapped line could not be erased.
+    print -rn -- "${text[1,columns - 1]}"
+}
+
+# Redraw one line every second until stopped. LOG may be empty.
+draw_progress() {
+    local -i started=$EPOCHSECONDS elapsed quiet columns expected="$1" changed
+    local log="$2" size
+    trap - ZERR
+    trap '(print -n "\r\e[K") 2>/dev/null; exit 0' INT TERM HUP
+    # Ends on its own if the script itself was killed.
+    while kill -0 $$ 2>/dev/null; do
+        elapsed=$(( EPOCHSECONDS - started ))
+        if (( elapsed >= PROGRESS_DELAY )); then
+            quiet=0
+            if [[ -n "$log" ]]; then
+                changed="$(zstat +mtime "$log" 2>/dev/null)"
+                quiet=$(( EPOCHSECONDS - changed ))
+                (( quiet <= elapsed )) || quiet=$elapsed
+            fi
+            size="$(stty size <&2 2>/dev/null)"
+            columns="${size#* }"
+            (( columns )) || columns=80
+            (print -n "\r\e[K$(progress_line $elapsed $expected $quiet $columns)") 2>/dev/null
+        fi
+        zselect -t 100
+    done
+}
+
+# with_progress NAME LOG COMMAND...: run COMMAND, showing progress if stderr is a terminal. The estimate is how long
+# NAME took last time. With a LOG, all output goes there; if LOG is empty, output is left alone.
+with_progress() {
+    local name="$1" log="$2" times="$STATE_DIR/durations" expected="" drawer=""
+    local -i code=0 started=$EPOCHSECONDS
+    shift 2
+    [[ ! -f "$times/$name" ]] || expected="$(<"$times/$name")"
+    [[ "$expected" == <-> ]] || expected=0
+    # The command stays in the foreground, so Ctrl-C still reaches it.
+    if [[ -t 2 ]]; then
+        draw_progress "$expected" "$log" >&2 &
+        drawer=$!
+    fi
+    if [[ -n "$log" ]]; then
+        "$@" >| "$log" 2>&1 </dev/null || code=$?
+    else
+        "$@" || code=$?
+    fi
+    if [[ -n "$drawer" ]]; then
+        kill "$drawer" 2>/dev/null || true
+        wait "$drawer" 2>/dev/null || true
+    fi
+    if (( code == 0 )); then
+        { mkdir -p "$times" && print -r -- $(( EPOCHSECONDS - started )) >| "$times/$name" } 2>/dev/null || true
+    fi
+    return $code
+}
 
 # One update, install, rollback or verify at a time. Callers release it in their EXIT trap.
 LOCK="$STATE_DIR/lock"

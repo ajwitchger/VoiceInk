@@ -77,7 +77,7 @@ fetch_upstream() {
     fi
     git -C "$REPO" remote set-url --push "$UPSTREAM_REMOTE" DISABLE
     log_info "Fetching $UPSTREAM_REMOTE/$UPSTREAM_BRANCH..."
-    git -C "$REPO" fetch --quiet --no-tags "$UPSTREAM_REMOTE" "+refs/heads/$UPSTREAM_BRANCH:$UPSTREAM_REF" ||
+    with_progress fetch "" git -C "$REPO" fetch --quiet --no-tags "$UPSTREAM_REMOTE" "+refs/heads/$UPSTREAM_BRANCH:$UPSTREAM_REF" ||
         die "Could not fetch upstream. Check the network connection."
 }
 

@@ -175,7 +175,7 @@ check_new_app() {
     local since
     since="$(date '+%Y-%m-%d %H:%M:%S')"
     log_info "Opening the new version and watching it for $HEALTH_SECONDS seconds..."
-    if open "$APP_PATH"; then problem="$(health_problem "$since")"; else problem="macOS could not open it"; fi
+    if open "$APP_PATH"; then problem="$(with_progress install-check "" health_problem "$since")"; else problem="macOS could not open it"; fi
 }
 
 # The new app has been judged. Saved so that, if the undo cannot finish now, `recover` does not open

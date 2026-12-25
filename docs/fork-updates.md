@@ -24,6 +24,12 @@ Run it from this checkout, on `main`, with nothing uncommitted. It merges upstre
 whisper.cpp if it is newer, runs the unit tests, builds and signs the app, then replaces and reopens VoiceInk. A new
 Xcode version also triggers a rebuild. If nothing changed, it says so and stops.
 
+In a terminal, each slow step shows a bar, the time so far and how long that step took last time. The percentage is an
+estimate from that time, so a step that has never finished on this Mac shows only the time so far. `quiet for 45s`
+means the step has printed nothing for that long. Quiet spells of about a minute are normal while compiling. If one
+lasts for several minutes and the step is well past its last time, it is probably stuck: press Ctrl-C and run
+`just update` again.
+
 Nothing is pushed. When `main` has moved, the last lines show the command that backs it up to your fork.
 
 If a step fails before the install, the installed app, speech engine and `main` stay as they were. Fix the reported

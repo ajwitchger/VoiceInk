@@ -12,8 +12,8 @@ aside="" download_is_ours=""
 
 # run_logged NAME COMMAND...: full output goes to a log; its end is shown only on failure.
 run_logged() {
-    local log="$STATE_DIR/$1.log"; shift
-    "$@" >| "$log" 2>&1 </dev/null && return 0
+    local log="$STATE_DIR/$1.log"
+    with_progress "$1" "$log" "${@:2}" && return 0
     { grep -E 'error:|✘|failed' "$log" | head -20; tail -20 "$log"; } >&2 || true
     log_warn "Full log: $log"
     return 1
@@ -77,7 +77,10 @@ plist="$DOWNLOAD/Contents/Info.plist"
 bundle_id="$(plutil -extract CFBundleIdentifier raw "$plist")"
 [[ "$bundle_id" == "$BUNDLE_ID" ]] || die "Unexpected bundle ID '$bundle_id'; expected '$BUNDLE_ID'."
 version="$(plutil -extract CFBundleShortVersionString raw "$plist")"
-settings="$(xcodebuild -project "$TREE/VoiceInk.xcodeproj" -target VoiceInk -configuration Release -showBuildSettings 2>/dev/null)"
+build_settings() {
+    xcodebuild -project "$TREE/VoiceInk.xcodeproj" -target VoiceInk -configuration Release -showBuildSettings 2>/dev/null
+}
+settings="$(with_progress verify-settings "" build_settings)"
 expected="$(print -r -- "$settings" | awk '$1 == "MARKETING_VERSION" { print $3 }')"
 [[ "$version" == "$expected" ]] || die "The app says version '$version', but the source says '$expected'."
 

@@ -32,6 +32,8 @@ current() {
     if [[ -d "$FW" && -s "$REF_FILE" ]]; then cat "$REF_FILE"; else print unknown; fi
 }
 
+build_framework() { (cd "$1" && ./build-xcframework.sh); }
+
 prepare() {
     require_ref "${1:-}"
     local final="$DEPS_DIR/whisper.cpp-$1" log="$STATE_DIR/engine-build.log"
@@ -43,9 +45,9 @@ prepare() {
     mkdir -p "$DEPS_DIR" "$STATE_DIR"
     rm -rf "$partial"
     log_info "Building whisper.cpp $1 (several minutes). Log: $log"
-    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$1" "$ENGINE_URL" "$partial" ||
+    with_progress engine-download "" git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$1" "$ENGINE_URL" "$partial" ||
         die "Could not download whisper.cpp $1."
-    if ! (cd "$partial" && ./build-xcframework.sh) >| "$log" 2>&1 </dev/null ||
+    if ! with_progress engine-build "$log" build_framework "$partial" ||
         [[ ! -d "$partial/$BUILT/macos-arm64_x86_64" ]]; then
         tail -20 "$log" >&2
         die "whisper.cpp $1 did not build. The current engine is unchanged. Log: $log"
