@@ -10,9 +10,12 @@ struct VoiceInkApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     let container: ModelContainer
 
-    @StateObject private var engine: VoiceInkEngine
-    @StateObject private var whisperModelManager: WhisperModelManager
-    @StateObject private var fluidAudioModelManager: FluidAudioModelManager
+    // Retain the engine without re-evaluating every scene on each recording state and live
+    // transcript update. Views that display engine state observe it via environmentObject.
+    @State private var engine: VoiceInkEngine
+    // Retain managers without subscribing the entire scene to download progress.
+    @State private var whisperModelManager: WhisperModelManager
+    @State private var fluidAudioModelManager: FluidAudioModelManager
     @StateObject private var transcriptionModelManager: TranscriptionModelManager
     @StateObject private var recorderUIManager: RecorderUIManager
     @StateObject private var recordingShortcutManager: RecordingShortcutManager
@@ -23,7 +26,7 @@ struct VoiceInkApp: App {
     @StateObject private var enhancementService: AIEnhancementService
     @StateObject private var licenseViewModel = LicenseViewModel.shared
     @StateObject private var activeWindowService = ActiveWindowService.shared
-    @AppStorage("hasCompletedOnboardingV2") private var hasCompletedOnboardingV2 = false
+    @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
     @AppStorage("enableAnnouncements") private var enableAnnouncements = true
     @State private var showMenuBarIcon = true
     @State private var didShowLaunchReminders = false
@@ -38,10 +41,13 @@ struct VoiceInkApp: App {
     @StateObject private var prewarmService: ModelPrewarmService
 
     init() {
+        _ = LogExporter.shared
+
         // Disable HTTP response caching — prevents API responses from being stored in Cache.db
         URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0)
 
         AppDefaults.registerDefaults()
+        StreamingKeysMigration.migrateSonioxV6()
         AppLanguagePreference.applyStored()
         AppAppearancePreference.applyStored()
         OnboardingV2Migration.prepareIfNeeded()
@@ -53,6 +59,7 @@ struct VoiceInkApp: App {
             VocabularyWord.self,
             WordReplacement.self,
             SessionMetric.self,
+            RecordingOutcome.self,
         ])
         let resolvedContainer: ModelContainer
 
@@ -89,12 +96,13 @@ struct VoiceInkApp: App {
         }
 
         container = resolvedContainer
-        DictionaryService.removeExactDuplicateContent(context: resolvedContainer.mainContext, source: "launch")
+        DictionaryService.cleanUpDictionaryContent(context: resolvedContainer.mainContext, source: "launch")
 
         // Initialize services with proper sharing of instances
         let aiService = AIService()
         _aiService = StateObject(wrappedValue: aiService)
-        aiService.refreshOllamaAvailabilityInBackground()
+        // Ollama can still be starting at login, so retry a failed check 3 times.
+        aiService.refreshOllamaAvailabilityInBackground(retries: 3)
         Task { @MainActor in
             await aiService.fetchOpenRouterModelsIfNeededForMigration()
         }
@@ -104,11 +112,14 @@ struct VoiceInkApp: App {
 
         let enhancementService = AIEnhancementService(aiService: aiService, modelContext: resolvedContainer.mainContext)
         _enhancementService = StateObject(wrappedValue: enhancementService)
+        Task {
+            await AutoLearnService.shared.configure(modelContainer: resolvedContainer) { suggestions in
+                AutoLearnSuggestionController.shared.update(suggestions)
+            }
+        }
 
         // 1. Create modelsDirectory URL
-        let appSupportDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.prakashjoshipax.VoiceInk")
-        let modelsDirectory = appSupportDirectory.appendingPathComponent("WhisperModels")
+        let modelsDirectory = AppDirectories.downloads.appendingPathComponent("WhisperModels")
 
         // 2. Create model managers
         let whisperModelManager = WhisperModelManager(modelsDirectory: modelsDirectory)
@@ -141,11 +152,11 @@ struct VoiceInkApp: App {
         transcriptionModelManager.refreshAllAvailableModels()
         transcriptionModelManager.loadCurrentTranscriptionModel()
 
-        _whisperModelManager = StateObject(wrappedValue: whisperModelManager)
-        _fluidAudioModelManager = StateObject(wrappedValue: fluidAudioModelManager)
+        _whisperModelManager = State(initialValue: whisperModelManager)
+        _fluidAudioModelManager = State(initialValue: fluidAudioModelManager)
         _transcriptionModelManager = StateObject(wrappedValue: transcriptionModelManager)
         _recorderUIManager = StateObject(wrappedValue: recorderUIManager)
-        _engine = StateObject(wrappedValue: engine)
+        _engine = State(initialValue: engine)
 
         // 7. Create other services that depend on engine
         let recordingShortcutManager = RecordingShortcutManager(engine: engine, recorderUIManager: recorderUIManager)
@@ -160,12 +171,12 @@ struct VoiceInkApp: App {
 
         let prewarmService = ModelPrewarmService(
             transcriptionModelManager: transcriptionModelManager,
-            whisperModelManager: whisperModelManager,
-            modelContext: resolvedContainer.mainContext
+            serviceRegistry: engine.serviceRegistry
         )
         _prewarmService = StateObject(wrappedValue: prewarmService)
 
         appDelegate.menuBarManager = menuBarManager
+        appDelegate.engine = engine
 
         // Ensure no lingering recording state from previous runs
         Task {
@@ -179,6 +190,9 @@ struct VoiceInkApp: App {
         let mainContext = resolvedContainer.mainContext
         Task { @MainActor in
             await statsMigrationTask?.value
+            // Before cleanup, so old failures are copied before their history can be deleted.
+            await SessionMetricMigrationService.shared.runOutcomeBackfillIfNeeded(
+                modelContainer: resolvedContainer)?.value
             TranscriptionAutoCleanupService.shared.startMonitoring(modelContext: mainContext)
 
             let tokenBackfillTask = SessionMetricMigrationService.shared.runEnhancementTokenBackfillIfNeeded(
@@ -214,8 +228,7 @@ struct VoiceInkApp: App {
     }
 
     private static func createPersistentContainer(schema: Schema, logger: Logger) throws -> ModelContainer {
-        let appSupportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.prakashjoshipax.VoiceInk", isDirectory: true)
+        let appSupportURL = AppDirectories.data
 
         try? FileManager.default.createDirectory(at: appSupportURL, withIntermediateDirectories: true)
 
@@ -246,7 +259,7 @@ struct VoiceInkApp: App {
             cloudKitDatabase: dictionaryCloudKit
         )
 
-        let statsSchema = Schema([SessionMetric.self])
+        let statsSchema = Schema([SessionMetric.self, RecordingOutcome.self])
         let statsConfig = ModelConfiguration(
             "stats",
             schema: statsSchema,
@@ -270,7 +283,7 @@ struct VoiceInkApp: App {
         let dictionarySchema = Schema([VocabularyWord.self, WordReplacement.self])
         let dictionaryConfig = ModelConfiguration("dictionary", schema: dictionarySchema, isStoredInMemoryOnly: true)
 
-        let statsSchema = Schema([SessionMetric.self])
+        let statsSchema = Schema([SessionMetric.self, RecordingOutcome.self])
         let statsConfig = ModelConfiguration("stats", schema: statsSchema, isStoredInMemoryOnly: true)
 
         do {
@@ -303,10 +316,10 @@ struct VoiceInkApp: App {
                             if enableAnnouncements {
                                 AnnouncementsService.shared.start()
                             }
-
                             showLaunchRemindersIfNeeded()
 
                             GitHubStarPromptCoordinator.shared.scheduleIfNeeded(modelContainer: container)
+                            ModelUpgradePromptCoordinator.shared.scheduleIfNeeded()
 
                             // Run due audio-only cleanup and schedule future checks when transcript cleanup is not managing retention.
                             if !UserDefaults.standard.bool(forKey: CleanupSettingsKeys.isTranscriptionCleanupEnabled)
@@ -349,15 +362,19 @@ struct VoiceInkApp: App {
                         .environmentObject(transcriptionModelManager)
                         .environmentObject(aiService)
                         .environmentObject(enhancementService)
-                        .frame(width: AppWindowLayout.width)
-                        .frame(minHeight: AppWindowLayout.minimumHeight)
+                        .frame(
+                            minWidth: AppWindowLayout.minimumWidth,
+                            maxWidth: .infinity,
+                            minHeight: AppWindowLayout.minimumHeight,
+                            maxHeight: .infinity
+                        )
                         .background(
                             WindowAccessor { window in
                                 WindowManager.shared.configureWindow(window)
                             })
                 }
             }
-            .confettiCelebrationPresenter()
+            .licenseCelebrationPresenter()
             .onReceive(
                 LifecycleObserver.shared.publisher(
                     for: [.applicationDidBecomeActive, .systemDidWake]
@@ -367,7 +384,7 @@ struct VoiceInkApp: App {
             }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: AppWindowLayout.width, height: AppWindowLayout.minimumHeight)
+        .defaultSize(width: AppWindowLayout.defaultWidth, height: AppWindowLayout.defaultHeight)
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -417,12 +434,23 @@ struct VoiceInkApp: App {
         guard !didShowLaunchReminders else { return }
         didShowLaunchReminders = true
 
-        if !AXIsProcessTrusted() {
+        switch ControlPermission.status {
+        case .granted:
+            break
+        case .chosenAppsOnly:
             NotificationManager.shared.showNotification(
-                title: String(localized: "Accessibility permission is not provided"),
+                title: String(localized: "VoiceInk needs full access to work properly."),
                 type: .warning,
                 duration: 7.0,
-                actionButton: (String(localized: "Open Settings"), Self.openAccessibilitySettings)
+                actionButton: (String(localized: "Open Settings"), ControlPermission.openSettings)
+            )
+            return
+        case .notGranted:
+            NotificationManager.shared.showNotification(
+                title: String(localized: "Allow VoiceInk in \(ControlPermission.settingsName)"),
+                type: .warning,
+                duration: 7.0,
+                actionButton: (String(localized: "Open Settings"), ControlPermission.openSettings)
             )
             return
         }
@@ -434,12 +462,6 @@ struct VoiceInkApp: App {
                 duration: 7.0,
                 actionButton: (String(localized: "Manage Modes"), ModeSetupNavigator.openModesSettings)
             )
-        }
-    }
-
-    private static func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
         }
     }
 }

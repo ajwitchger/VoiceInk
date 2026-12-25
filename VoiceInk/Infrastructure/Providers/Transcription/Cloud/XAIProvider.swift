@@ -1,23 +1,24 @@
 import Foundation
 import LLMkit
-import SwiftData
 
 struct XAIProvider: CloudProvider {
     let modelProvider: ModelProvider = .xai
     let providerKey: String = "xAI"
+    // Norwegian ("nb" in xAI's docs) is left out; the app only knows "no".
     let languageCodes: [String]? = [
-        "ar", "cs", "da", "nl", "en", "fil", "fr", "de", "hi", "id",
-        "it", "ja", "ko", "mk", "ms", "fa", "pl", "pt", "ro", "ru",
-        "es", "sv", "th", "tr", "vi",
+        "ar", "bs", "bg", "yue", "ca", "zh", "hr", "cs", "da", "nl",
+        "en", "fil", "fi", "fr", "de", "el", "hi", "hu", "id", "it",
+        "ja", "ko", "mk", "ms", "fa", "pl", "pt", "ro", "ru", "sk",
+        "es", "sv", "th", "tr", "uk", "ur", "vi",
     ]
     let includesAutoDetect: Bool = true
 
     var models: [CloudModel] {
         [
             CloudModel(
-                name: "grok-stt",
-                displayName: "Grok",
-                description: "xAI's Grok speech-to-text with real-time streaming and batch transcription",
+                name: "grok-voice-transcribe-2.0",
+                displayName: "Grok Voice Transcribe 2.0",
+                description: "xAI's Grok Voice Transcribe 2.0 model with real-time streaming and batch transcription",
                 provider: .xai,
                 isMultilingual: true,
                 supportsStreaming: true,
@@ -36,12 +37,13 @@ struct XAIProvider: CloudProvider {
             apiKey: apiKey,
             language: language,
             format: true,
+            customVocabulary: customVocabulary,
             timeout: timeout
         )
     }
 
-    func makeStreamingProvider(modelContext: ModelContext) -> (any StreamingTranscriptionProvider)? {
-        XAIStreamingProvider()
+    func makeStreamingProvider(vocabulary: RecordingVocabulary) -> (any StreamingTranscriptionProvider)? {
+        XAIStreamingProvider(customVocabulary: vocabulary.terms)
     }
 
     func verifyAPIKey(_ key: String) async -> (isValid: Bool, errorMessage: String?) {

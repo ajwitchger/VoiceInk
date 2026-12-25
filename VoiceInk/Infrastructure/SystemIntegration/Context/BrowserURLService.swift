@@ -7,12 +7,17 @@ enum BrowserType {
     case arc
     case dia
     case chrome
+    case comet
     case edge
     case brave
     case opera
     case vivaldi
     case orion
     case yandex
+    case helium
+    case ardia
+    case yab
+    case aside
 
     var scriptName: String {
         switch self {
@@ -20,12 +25,17 @@ enum BrowserType {
         case .arc: return "arcURL"
         case .dia: return "diaURL"
         case .chrome: return "chromeURL"
+        case .comet: return "cometURL"
         case .edge: return "edgeURL"
         case .brave: return "braveURL"
         case .opera: return "operaURL"
         case .vivaldi: return "vivaldiURL"
         case .orion: return "orionURL"
         case .yandex: return "yandexURL"
+        case .helium: return "heliumURL"
+        case .ardia: return "ardiaURL"
+        case .yab: return "yabURL"
+        case .aside: return "asideURL"
         }
     }
 
@@ -35,12 +45,17 @@ enum BrowserType {
         case .arc: return "company.thebrowser.Browser"
         case .dia: return "company.thebrowser.dia"
         case .chrome: return "com.google.Chrome"
+        case .comet: return "ai.perplexity.comet"
         case .edge: return "com.microsoft.edgemac"
         case .brave: return "com.brave.Browser"
         case .opera: return "com.operasoftware.Opera"
         case .vivaldi: return "com.vivaldi.Vivaldi"
         case .orion: return "com.kagi.kagimacOS"
         case .yandex: return "ru.yandex.desktop.yandex-browser"
+        case .helium: return "net.imput.helium"
+        case .ardia: return "com.ardia.browser"
+        case .yab: return "dev.serafim.fast"
+        case .aside: return "at.studio.AsideBrowser"
         }
     }
 
@@ -50,17 +65,22 @@ enum BrowserType {
         case .arc: return "Arc"
         case .dia: return "Dia"
         case .chrome: return "Google Chrome"
+        case .comet: return "Comet"
         case .edge: return "Microsoft Edge"
         case .brave: return "Brave"
         case .opera: return "Opera"
         case .vivaldi: return "Vivaldi"
         case .orion: return "Orion"
         case .yandex: return "Yandex Browser"
+        case .helium: return "Helium"
+        case .ardia: return "Ardia"
+        case .yab: return "Yab"
+        case .aside: return "Aside"
         }
     }
 
     static var allCases: [BrowserType] {
-        [.safari, .arc, .dia, .chrome, .edge, .brave, .opera, .vivaldi, .orion, .yandex]
+        [.safari, .arc, .dia, .chrome, .comet, .edge, .brave, .opera, .vivaldi, .orion, .yandex, .helium, .ardia, .yab, .aside]
     }
 
     static var installedBrowsers: [BrowserType] {
@@ -120,20 +140,21 @@ class BrowserURLService {
 
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             if let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                // osascript exits non-zero when the script fails. Checking the exit status
+                // instead of the text keeps URLs that contain the word "error" working.
+                if task.terminationStatus != 0 {
+                    logger.error(
+                        "❌ AppleScript error for \(browser.displayName, privacy: .public) (exit \(task.terminationStatus, privacy: .public)): \(output, privacy: .private)")
+                    throw BrowserURLError.executionFailed
+                }
+
                 if output.isEmpty {
                     logger.error("❌ Empty output from AppleScript for \(browser.displayName, privacy: .public)")
                     throw BrowserURLError.noActiveTab
                 }
 
-                // Check if output contains error messages
-                if output.lowercased().contains("error") {
-                    logger.error(
-                        "❌ AppleScript error for \(browser.displayName, privacy: .public): \(output, privacy: .public)")
-                    throw BrowserURLError.executionFailed
-                }
-
                 logger.debug(
-                    "✅ Successfully retrieved URL from \(browser.displayName, privacy: .public): \(output, privacy: .public)"
+                    "✅ Successfully retrieved URL from \(browser.displayName, privacy: .public): \(output, privacy: .private)"
                 )
                 return output
             } else {

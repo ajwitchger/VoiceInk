@@ -6,7 +6,7 @@ struct AppIconButton: View {
     let help: LocalizedStringResource
     var size: CGFloat = 40
     var iconSize: CGFloat = 18
-    var cornerRadius: CGFloat = AppTheme.Radius.pill
+    var cornerRadius: CGFloat = AppTheme.Radius.xlarge
     var isDisabled = false
     let action: () -> Void
 
@@ -15,7 +15,7 @@ struct AppIconButton: View {
         help: LocalizedStringResource,
         size: CGFloat = 40,
         iconSize: CGFloat = 18,
-        cornerRadius: CGFloat = AppTheme.Radius.pill,
+        cornerRadius: CGFloat = AppTheme.Radius.xlarge,
         isDisabled: Bool = false,
         action: @escaping () -> Void
     ) {
@@ -45,6 +45,40 @@ struct AppIconButton: View {
     }
 }
 
+enum AppActionButtonKind: Equatable {
+    case secondary
+    case primary
+    case destructive
+}
+
+struct AppActionButton: View {
+    let title: LocalizedStringKey
+    var kind: AppActionButtonKind = .secondary
+    var minWidth: CGFloat?
+    let action: () -> Void
+
+    init(
+        _ title: LocalizedStringKey,
+        kind: AppActionButtonKind = .secondary,
+        minWidth: CGFloat? = nil,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.kind = kind
+        self.minWidth = minWidth
+        self.action = action
+    }
+
+    var body: some View {
+        Button(role: kind == .destructive ? .destructive : nil, action: action) {
+            Text(title)
+                .frame(minWidth: minWidth)
+        }
+        .glassButton(prominent: kind != .secondary, .regular)
+        .tint(kind == .destructive ? AppTheme.Status.error : nil)
+    }
+}
+
 struct AppPanelHeader: View {
     let title: LocalizedStringKey
     let onClose: () -> Void
@@ -52,24 +86,15 @@ struct AppPanelHeader: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(title)
-                .font(.headline)
-                .fontWeight(.semibold)
-                .foregroundColor(.primary)
+                .font(.title3.weight(.semibold))
+                .foregroundColor(AppTheme.Text.primary)
 
             Spacer()
 
-            AppIconButton(
-                systemName: "xmark",
-                help: "Close",
-                size: 28,
-                iconSize: 14,
-                cornerRadius: AppTheme.Radius.control,
-                action: onClose
-            )
+            GlassCloseButton(action: onClose)
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .overlay(Divider().opacity(0.5), alignment: .bottom)
+        .frame(height: QuickPanelMetrics.headerHeight)
         .zIndex(1)
     }
 }
@@ -84,8 +109,11 @@ struct AppScreenHeader<Trailing: View>: View {
         HStack {
             HStack(spacing: 8) {
                 Text(title)
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.primary)
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundColor(AppTheme.Text.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
 
                 if let infoMessage {
                     if let infoURL {

@@ -6,6 +6,7 @@ struct TranscriptionModelDownloadCard: View {
     let isDownloading: Bool
     let status: FluidAudioDownloadStatus?
     let onDownload: () -> Void
+    let onCancel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -16,8 +17,8 @@ struct TranscriptionModelDownloadCard: View {
                 progressPanel(status)
             }
         }
-        .padding(18)
-        .background(AppMaterialCardBackground(cornerRadius: 12))
+        .padding(20)
+        .background(AppGroupedCardBackground())
     }
 
     private var header: some View {
@@ -26,12 +27,20 @@ struct TranscriptionModelDownloadCard: View {
                 modelLogo
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(model.displayName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(AppTheme.Text.primary)
+                    HStack(spacing: 6) {
+                        Text(model.displayName)
+                            .font(.title2.weight(.semibold))
+                            .foregroundColor(AppTheme.Text.primary)
+
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(AppTheme.Accent.primary)
+                            .help("Recommended")
+                            .accessibilityLabel(Text("Recommended"))
+                    }
 
                     Text("Fast multilingual transcription that runs locally on Mac.")
-                        .font(.system(size: 12))
+                        .font(.callout)
                         .foregroundColor(AppTheme.Text.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.92)
@@ -77,7 +86,7 @@ struct TranscriptionModelDownloadCard: View {
 
     private func metadataPill(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium))
+            .font(.subheadline.weight(.medium))
             .foregroundColor(AppTheme.Text.secondary)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
@@ -86,7 +95,7 @@ struct TranscriptionModelDownloadCard: View {
 
     private func localizedMetadataPill(_ text: LocalizedStringKey) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium))
+            .font(.subheadline.weight(.medium))
             .foregroundColor(AppTheme.Text.secondary)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
@@ -110,51 +119,33 @@ struct TranscriptionModelDownloadCard: View {
                 Text(status.fractionCompleted, format: .percent.precision(.fractionLength(0)))
                     .fontDesign(.monospaced)
             }
-            .font(.system(size: 11, weight: .medium))
+            .font(.subheadline.weight(.medium))
             .foregroundColor(AppTheme.Text.secondary)
 
             ProgressView(value: status.fractionCompleted)
                 .progressViewStyle(.linear)
-                .tint(AppTheme.Accent.primary)
         }
-        .animation(.smooth, value: status.fractionCompleted)
     }
 
     private var downloadButton: some View {
-        Button(action: onDownload) {
-            HStack(spacing: 6) {
-                if isDownloading {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-
-                Text(downloadButtonTitle)
-            }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(canDownload ? AppTheme.Action.primaryForeground : AppTheme.Action.disabledForeground)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(
-                Capsule()
-                    .fill(canDownload ? AppTheme.Action.primaryFill : AppTheme.Action.disabledFill)
-            )
+        Button(action: isDownloading ? onCancel : onDownload) {
+            Label(downloadButtonTitle, systemImage: isDownloading ? "xmark" : "arrow.down")
         }
-        .buttonStyle(.plain)
-        .disabled(!canDownload)
+        .glassButton(prominent: !isDownloading, .regular)
     }
 
     private var statusBadge: some View {
-        Text("Downloaded")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundColor(AppTheme.Text.secondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(AppTheme.Surface.controlActive))
+        HStack(spacing: 6) {
+            OnboardingDoneMark(size: 20)
+            Text("Downloaded")
+                .font(.callout.weight(.semibold))
+                .foregroundColor(AppTheme.Text.primary)
+        }
     }
 
     private var downloadButtonTitle: LocalizedStringKey {
         if isDownloading {
-            return "Downloading..."
+            return "Cancel"
         }
 
         if status != nil {
@@ -162,9 +153,5 @@ struct TranscriptionModelDownloadCard: View {
         }
 
         return "Download Model"
-    }
-
-    private var canDownload: Bool {
-        !isDownloading
     }
 }

@@ -22,17 +22,30 @@ enum CloudTranscriptionSettings {
     }
 }
 
+enum ScreenVocabularySettings {
+    static let isEnabledKey = "UseScreenNamesInVocabulary"
+
+    static var isEnabled: Bool { UserDefaults.standard.bool(forKey: isEnabledKey) }
+}
+
+enum OnboardingSettings {
+    static let completedV2Key = "hasCompletedOnboardingV2"
+    static let preparedV2Key = "hasPreparedOnboardingV2"
+}
+
 enum AppDefaults {
     static func registerDefaults() {
+        AutoLearnSettings.registerDefaults()
         UserDefaults.standard.register(defaults: [
             // Onboarding & General
-            "hasCompletedOnboardingV2": false,
-            "hasPreparedOnboardingV2": false,
+            OnboardingSettings.completedV2Key: false,
+            OnboardingSettings.preparedV2Key: false,
             "enableAnnouncements": true,
 
             // Clipboard
             "restoreClipboardAfterPaste": true,
             "clipboardRestoreDelay": 2.0,
+            SmartPunctuation.settingsKey: false,
             "useAppleScriptPaste": false,
 
             // Audio & Media
@@ -52,6 +65,7 @@ enum AppDefaults {
             "RecorderType": "mini",
             RecorderDisplaySettingsKeys.showLiveTranscript: true,
             CloudTranscriptionSettings.timeoutKey: CloudTranscriptionSettings.defaultTimeout,
+            ScreenVocabularySettings.isEnabledKey: true,
 
             // Cleanup
             CleanupSettingsKeys.isTranscriptionCleanupEnabled: false,
@@ -64,7 +78,7 @@ enum AppDefaults {
             AppAppearancePreference.userDefaultsKey: AppAppearancePreference.system.rawValue,
             AppLanguagePreference.userDefaultsKey: AppLanguagePreference.systemValue,
             // Enhancement
-            "SkipShortEnhancement": true,
+            "SkipShortEnhancement": false,
             "ShortEnhancementWordThreshold": 3,
             EnhancementRequestSettings.timeoutKey: EnhancementRequestSettings.defaultTimeoutSeconds,
             EnhancementRequestSettings.retryOnTimeoutKey: EnhancementRequestSettings.defaultRetryOnTimeout,

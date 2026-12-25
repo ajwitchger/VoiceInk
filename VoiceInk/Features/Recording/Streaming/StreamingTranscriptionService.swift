@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import os
 
 /// Sendable source that bridges audio chunks from any thread into an AsyncStream.
@@ -123,8 +122,8 @@ class StreamingTranscriptionService {
     private let chunkSource = AudioChunkSource()
     private var state: StreamingState = .idle
     private var committedSegments: [String] = []
-    private let modelContext: ModelContext
     private let fluidAudioService: FluidAudioTranscriptionService?
+    private let transcribeCppService: TranscribeCppTranscriptionService?
     private var onPartialTranscript: ((String) -> Void)?
     private let metrics = StreamingMetrics()
     private var stopStartedAt: Date?
@@ -132,11 +131,12 @@ class StreamingTranscriptionService {
     private var firstCommitLogged = false
 
     init(
-        modelContext: ModelContext, fluidAudioService: FluidAudioTranscriptionService? = nil,
+        fluidAudioService: FluidAudioTranscriptionService? = nil,
+        transcribeCppService: TranscribeCppTranscriptionService? = nil,
         onPartialTranscript: ((String) -> Void)? = nil
     ) {
-        self.modelContext = modelContext
         self.fluidAudioService = fluidAudioService
+        self.transcribeCppService = transcribeCppService
         self.onPartialTranscript = onPartialTranscript
     }
 
@@ -156,6 +156,7 @@ class StreamingTranscriptionService {
 
     /// Start a streaming transcription session for the given model.
     func startStreaming(model: any TranscriptionModel, context: TranscriptionRequestContext) async throws {
+        try Task.checkCancellation()
         let start = Date()
         state = .connecting
         committedSegments = []
@@ -163,7 +164,7 @@ class StreamingTranscriptionService {
         firstPartialLogged = false
         firstCommitLogged = false
 
-        let provider = createProvider(for: model)
+        let provider = createProvider(for: model, vocabulary: context.vocabulary ?? RecordingVocabulary())
         self.provider = provider
 
         let selectedLanguage = context.language ?? "auto"
@@ -171,7 +172,9 @@ class StreamingTranscriptionService {
             "Streaming start requested model=\(model.displayName, privacy: .public) language=\(selectedLanguage, privacy: .public)"
         )
 
-        try await provider.connect(model: model, language: selectedLanguage)
+        try await ZoomScribeRequestOptions.$textPolishingRequested.withValue(context.zoomTextPolishingEnabled) {
+            try await provider.connect(model: model, language: selectedLanguage)
+        }
 
         // If cancel() was called while we were awaiting the connection, tear down immediately.
         if state == .cancelled {
@@ -201,6 +204,13 @@ class StreamingTranscriptionService {
     func stopAndFinalize() async throws -> StreamingStopResult {
         guard let provider = provider, state == .streaming else {
             throw StreamingTranscriptionError.notConnected
+        }
+
+        if provider is FluidAudioUnifiedStreamingProvider, metrics.snapshot().droppedChunks > 0 {
+            logger.warning("Unified streaming dropped audio; using the full recording for batch transcription")
+            state = .done
+            await cleanupStreaming()
+            return .requiresBatchFallback
         }
 
         if provider.stopDisposition == .useBatchFallback {
@@ -297,14 +307,19 @@ class StreamingTranscriptionService {
 
     // MARK: - Private
 
-    private func createProvider(for model: any TranscriptionModel) -> StreamingTranscriptionProvider {
+    private func createProvider(
+        for model: any TranscriptionModel, vocabulary: RecordingVocabulary
+    ) -> StreamingTranscriptionProvider {
         if model.provider == .fluidAudio {
             if FluidAudioModelManager.isNemotronModel(named: model.name) {
                 return FluidAudioNemotronStreamingProvider()
             }
 
             if FluidAudioModelManager.isParakeetUnifiedModel(named: model.name) {
-                return FluidAudioUnifiedStreamingProvider()
+                guard let fluidAudioService else {
+                    fatalError("FluidAudioTranscriptionService required for Unified streaming")
+                }
+                return FluidAudioUnifiedStreamingProvider(fluidAudioService: fluidAudioService)
             }
 
             guard let fluidAudioService else {
@@ -314,8 +329,18 @@ class StreamingTranscriptionService {
             }
             return FluidAudioStreamingProvider(fluidAudioService: fluidAudioService)
         }
+        if model.provider == .transcribeCpp {
+            guard let transcribeCppService else {
+                fatalError("TranscribeCppTranscriptionService required for transcribe.cpp streaming")
+            }
+            return TranscribeCppStreamingProvider(
+                transcribeCppService: transcribeCppService,
+                transcribeIntervalSeconds: CohereMetalSupport.activeBundle(for: model.name)?.streamingIntervalSeconds
+                    ?? TranscribeCppModelCatalog.artifact(for: model.name)?.streamingIntervalSeconds ?? 1.0
+            )
+        }
         guard let cloudProvider = CloudProviderRegistry.provider(for: model.provider),
-            let streamingProvider = cloudProvider.makeStreamingProvider(modelContext: modelContext)
+            let streamingProvider = cloudProvider.makeStreamingProvider(vocabulary: vocabulary)
         else {
             fatalError(
                 "Unsupported streaming provider: \(model.provider). Check shouldUseRealtimeTranscription() before calling startStreaming()."

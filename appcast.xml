@@ -3,22 +3,23 @@
     <channel>
         <title>VoiceInk</title>
         <item>
-            <title>2.13</title>
-            <pubDate>Thu, 27 Aug 2026 22:54:28 +0545</pubDate>
-            <sparkle:version>213</sparkle:version>
-            <sparkle:shortVersionString>2.13</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.4</sparkle:minimumSystemVersion>
-            <description><![CDATA[<h3>What's New in VoiceInk 2.13</h3>
+            <title>2.31</title>
+            <pubDate>Thu, 24 Dec 2026 00:37:59 +0545</pubDate>
+            <sparkle:version>231</sparkle:version>
+            <sparkle:shortVersionString>2.31</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<h3>What's New in VoiceInk 2.31</h3>
 <ul>
-  <li>✨ Added Gemini 3.5 Transcribe support</li>
-  <li>✨ Added SenseVoice Small support</li>
-  <li>⌨️ Improved cancellation handling</li>
-  <li>🎙️ Fixed the recorder panel issue — by @AlexSarbu</li>
-  <li>🎧 Fixed microphone routing issue in clamshell mode</li>
-  <li>🐛 Minor bug fixes and improvements</li>
+  <li>🎉 Added Year Wrapped, a recap of your year with VoiceInk</li>
+  <li>⚡ Cohere Transcribe 2 and Nano now run much faster on the GPU</li>
+  <li>✨ Updated VoiceInk Refine models</li>
+  <li>🗣️ Added Qwen3-ASR 1.7B and 0.6B</li>
+  <li>☁️ Added Gemini Transcribe 1 and Speechify Homer 1.0</li>
+  <li>🔋 Fixed high CPU usage while idle</li>
+  <li>🛠️ Minor bug fixes and improvements</li>
 </ul>
 ]]></description>
-            <enclosure url="https://github.com/Beingpax/VoiceInk/releases/download/v2.13/VoiceInk.dmg" length="50174451" type="application/octet-stream" sparkle:edSignature="EZyhSWJgi1u+VLfXBrlEci/V9T4bolvqsBIO2+1vHICIdb5gnq4IwSkk0FN9wagAm+f3v2UfIBEfQSSDC8OhAA=="/>
+            <enclosure url="https://github.com/Beingpax/VoiceInk/releases/download/v2.31/VoiceInk.dmg" length="43970165" type="application/octet-stream" sparkle:edSignature="g7nWhYuV2K+1GZZ6fQIioGeDtvfcjacZEBYLkotpot1E5g8UkG0Uh0h6qVwqwuyGtXwkRQUCDRPCjEOemtHnAg=="/>
         </item>
     </channel>
 </rss>

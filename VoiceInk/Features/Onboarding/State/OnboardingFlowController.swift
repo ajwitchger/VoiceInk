@@ -200,20 +200,6 @@ final class OnboardingFlowController {
         )
     }
 
-    func skipCurrentExperienceStep(
-        isTranscriptionSetupReady: Bool,
-        enhancementService: AIEnhancementService
-    ) {
-        guard coordinator.isReadyForExperience(isTranscriptionSetupReady: isTranscriptionSetupReady) else {
-            return
-        }
-
-        continueAfterCurrentExperienceStep(
-            isTranscriptionSetupReady: isTranscriptionSetupReady,
-            enhancementService: enhancementService
-        )
-    }
-
     private func continueAfterCurrentExperienceStep(
         isTranscriptionSetupReady: Bool,
         enhancementService: AIEnhancementService
@@ -316,9 +302,7 @@ final class OnboardingFlowController {
             return
         }
 
-        Task {
-            await modelManager.downloadFluidAudioModel(model)
-        }
+        modelManager.startDownload(model)
     }
 
     func moveToExperienceStep(
@@ -364,9 +348,6 @@ final class OnboardingFlowController {
     }
 
     func skipOnboarding(onComplete: () -> Void) {
-        OnboardingStorageKeys.onboardingKeys.forEach {
-            coordinator.defaults.removeObject(forKey: $0)
-        }
         onComplete()
     }
 

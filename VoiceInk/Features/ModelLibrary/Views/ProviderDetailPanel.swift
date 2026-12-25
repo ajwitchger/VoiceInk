@@ -28,9 +28,7 @@ struct ProviderDetailPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-
+        QuickPanelScaffold {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     apiKeySection
@@ -43,8 +41,12 @@ struct ProviderDetailPanel: View {
                         enhancementModelsSection
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.top, 76)
+                .padding(.bottom, 20)
             }
+        } header: {
+            header
         }
         .onAppear(perform: loadSavedAPIKey)
         .onChange(of: descriptor.id) { _, _ in
@@ -63,25 +65,14 @@ struct ProviderDetailPanel: View {
             )
 
             Text(descriptor.displayName)
-                .font(.headline)
-                .fontWeight(.semibold)
+                .font(.title3.weight(.semibold))
 
             Spacer()
 
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(6)
-                    .background(AppTheme.Surface.card)
-                    .clipShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help("Close")
+            GlassCloseButton(action: onClose)
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .overlay(Divider().opacity(0.5), alignment: .bottom)
+        .frame(height: QuickPanelMetrics.headerHeight)
     }
 
     private var apiKeySection: some View {
@@ -124,12 +115,12 @@ struct ProviderDetailPanel: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("Key verified")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.primary)
 
                 if let obfuscatedKey {
                     Text(obfuscatedKey)
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .font(.system(.subheadline, design: .monospaced, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -141,7 +132,7 @@ struct ProviderDetailPanel: View {
                 isShowingRemoveAPIKeyConfirmation = true
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(.secondary)
             }
@@ -150,7 +141,7 @@ struct ProviderDetailPanel: View {
             .help("Remove API key")
         }
         .padding(12)
-        .background(ProviderSurface(cornerRadius: 8))
+        .background(AppCardBackground())
         .alert("Remove API Key?", isPresented: $isShowingRemoveAPIKeyConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) {
@@ -171,15 +162,15 @@ struct ProviderDetailPanel: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("API Key")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(.primary)
                 }
             }
 
             HStack(spacing: 8) {
                 SecureField("Paste API key", text: $apiKey)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12))
+                    .appTextField()
+                    .font(.callout)
                     .disabled(isVerifying)
                     .onChange(of: apiKey) { _, newValue in
                         guard !newValue.isEmpty else { return }
@@ -199,62 +190,41 @@ struct ProviderDetailPanel: View {
                         }
                         Text(isVerifying ? LocalizedStringKey("Verifying") : LocalizedStringKey("Verify"))
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.callout.weight(.semibold))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .glassPrimaryButton()
                 .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isVerifying)
-                .opacity(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isVerifying ? 0.55 : 1)
             }
 
             if let consoleURL = descriptor.apiConsoleURL {
                 Link(destination: consoleURL) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "link")
-                            .font(.system(size: 11, weight: .semibold))
-
+                    HStack(spacing: 5) {
                         Text(String(format: String(localized: "Get %@ API Key"), descriptor.displayName))
-                            .font(.system(size: 12, weight: .medium))
-
-                        Image(systemName: "arrow.up.right.square")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(.primary)
-                    .contentShape(Rectangle())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(neutralLinkButtonBackground)
+                    .font(.callout.weight(.medium))
                 }
-                .buttonStyle(.plain)
+                .glassSecondaryButton()
                 .help(String(format: String(localized: "Open %@ API key page"), descriptor.displayName))
             }
         }
         .padding(12)
-        .background(ProviderSurface(cornerRadius: 8))
+        .background(AppCardBackground())
     }
 
     private func providerDetailIcon(_ systemName: String) -> some View {
         Image(systemName: systemName)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.title3.weight(.semibold))
             .foregroundStyle(.primary)
             .frame(width: 30, height: 30)
             .background(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: AppTheme.Radius.medium, style: .continuous)
                     .fill(AppTheme.Surface.control)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: AppTheme.Radius.medium, style: .continuous)
                             .stroke(AppTheme.Border.control.opacity(0.45), lineWidth: 1)
                     )
-            )
-    }
-
-    private var neutralLinkButtonBackground: some View {
-        RoundedRectangle(cornerRadius: 7)
-            .fill(AppTheme.Surface.control)
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(AppTheme.Border.control.opacity(0.45), lineWidth: 1)
             )
     }
 
@@ -262,6 +232,10 @@ struct ProviderDetailPanel: View {
         let models = descriptor.transcriptionModels
 
         return ProviderModelListSection(title: "Available Transcription Models") {
+            if descriptor.cloudProvider?.modelProvider == .openRouter {
+                openRouterCatalogStatus(modelCount: models.count)
+            }
+
             ForEach(Array(models.prefix(8).enumerated()), id: \.element.id) { index, model in
                 modelRow(
                     title: model.displayName,
@@ -277,7 +251,7 @@ struct ProviderDetailPanel: View {
 
             if models.count > 8 {
                 Divider()
-                Text("More transcription models available")
+                Text("+\(models.count - 8) more transcription models available")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
@@ -289,45 +263,20 @@ struct ProviderDetailPanel: View {
     private var enhancementModelsSection: some View {
         if let provider = descriptor.aiProvider {
             let models = aiService.availableModels(for: provider)
+            let previewCount = provider == .openRouter ? 5 : 8
 
             ProviderModelListSection(title: "Available Enhancement Models") {
                 if provider == .openRouter {
-                    HStack(spacing: 12) {
-                        Text(openRouterModelAvailabilityText(for: models.count))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(models.isEmpty ? .secondary : .primary)
+                    openRouterCatalogStatus(modelCount: models.count)
+                }
 
-                        Spacer()
-
-                        Button {
-                            refreshOpenRouterModels()
-                        } label: {
-                            HStack(spacing: 5) {
-                                if isRefreshingOpenRouterModels {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                                Text(
-                                    isRefreshingOpenRouterModels
-                                        ? LocalizedStringKey("Refreshing") : LocalizedStringKey("Refresh"))
-                            }
-                            .font(.system(size: 12, weight: .medium))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isRefreshingOpenRouterModels)
-                        .opacity(isRefreshingOpenRouterModels ? 0.55 : 1)
-                    }
-                    .padding(.vertical, 8)
-                } else if models.isEmpty {
+                if provider != .openRouter && models.isEmpty {
                     Text("No models listed.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 8)
                 } else {
-                    ForEach(Array(models.prefix(8).enumerated()), id: \.offset) { index, model in
+                    ForEach(Array(models.prefix(previewCount).enumerated()), id: \.offset) { index, model in
                         modelRow(
                             title: model,
                             subtitle: nil,
@@ -335,14 +284,14 @@ struct ProviderDetailPanel: View {
                             systemImage: "sparkles"
                         )
 
-                        if index < min(models.count, 8) - 1 {
+                        if index < min(models.count, previewCount) - 1 {
                             Divider()
                         }
                     }
 
-                    if models.count > 8 {
+                    if models.count > previewCount {
                         Divider()
-                        Text("More enhancement models available")
+                        Text("+\(models.count - previewCount) more enhancement models available")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 8)
@@ -361,13 +310,41 @@ struct ProviderDetailPanel: View {
         return String(localized: "\(count) models available")
     }
 
+    private func openRouterCatalogStatus(modelCount: Int) -> some View {
+        HStack(spacing: 12) {
+            Text(openRouterModelAvailabilityText(for: modelCount))
+                .font(.callout.weight(.medium))
+                .foregroundStyle(modelCount == 0 ? .secondary : .primary)
+
+            Spacer()
+
+            Button {
+                refreshOpenRouterModels()
+            } label: {
+                HStack(spacing: 5) {
+                    if isRefreshingOpenRouterModels {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    Text(isRefreshingOpenRouterModels ? LocalizedStringKey("Refreshing") : LocalizedStringKey("Refresh"))
+                }
+                .font(.callout.weight(.medium))
+            }
+            .glassSecondaryButton()
+            .disabled(isRefreshingOpenRouterModels)
+        }
+        .padding(.vertical, 8)
+    }
+
     private func modelRow(title: String, subtitle: String?, trailing: String?, systemImage: String) -> some View {
         HStack(spacing: 10) {
             modelTypeIcon(systemImage)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.callout.weight(.medium))
                     .lineLimit(1)
 
                 if let subtitle {
@@ -391,14 +368,14 @@ struct ProviderDetailPanel: View {
 
     private func modelTypeIcon(_ systemName: String) -> some View {
         Image(systemName: systemName)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(.primary)
             .frame(width: 24, height: 24)
             .background(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: AppTheme.Radius.small, style: .continuous)
                     .fill(AppTheme.Surface.control)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6)
+                        RoundedRectangle(cornerRadius: AppTheme.Radius.small, style: .continuous)
                             .stroke(AppTheme.Border.control.opacity(0.45), lineWidth: 1)
                     )
             )
@@ -438,7 +415,7 @@ struct ProviderDetailPanel: View {
         let selectedModel = aiService.selectedModel(for: provider)
         let models = aiService.availableModels(for: provider)
 
-        if models.contains(selectedModel) {
+        if provider.supportsCustomModelID || models.contains(selectedModel) {
             return selectedModel
         }
 
@@ -510,6 +487,7 @@ struct ProviderDetailPanel: View {
 
         Task {
             await aiService.fetchOpenRouterModels()
+            await transcriptionModelManager.refreshOpenRouterCatalog()
             await MainActor.run {
                 isRefreshingOpenRouterModels = false
             }

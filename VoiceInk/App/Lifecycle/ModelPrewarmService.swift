@@ -1,30 +1,20 @@
 import Combine
 import Foundation
-import SwiftData
 import os
 
 @MainActor
 final class ModelPrewarmService: ObservableObject {
     private let transcriptionModelManager: TranscriptionModelManager
-    private let whisperModelManager: WhisperModelManager
-    private let modelContext: ModelContext
+    // Shared with dictation so the model isn't loaded twice.
+    private let serviceRegistry: TranscriptionServiceRegistry
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "ModelPrewarm")
-    private lazy var serviceRegistry = TranscriptionServiceRegistry(
-        modelProvider: whisperModelManager,
-        modelsDirectory: whisperModelManager.modelsDirectory,
-        modelContext: modelContext
-    )
     private let prewarmAudioURL = Bundle.main.url(forResource: "sound7", withExtension: "wav")
     private let prewarmEnabledKey = "PrewarmModelOnWake"
     private var lifecycleCancellable: AnyCancellable?
 
-    init(
-        transcriptionModelManager: TranscriptionModelManager, whisperModelManager: WhisperModelManager,
-        modelContext: ModelContext
-    ) {
+    init(transcriptionModelManager: TranscriptionModelManager, serviceRegistry: TranscriptionServiceRegistry) {
         self.transcriptionModelManager = transcriptionModelManager
-        self.whisperModelManager = whisperModelManager
-        self.modelContext = modelContext
+        self.serviceRegistry = serviceRegistry
         lifecycleCancellable = LifecycleObserver.shared.publisher(for: .systemDidWake).sink {
             [weak self] _ in
             Task { @MainActor in
@@ -45,9 +35,9 @@ final class ModelPrewarmService: ObservableObject {
         }
     }
 
-    /// Trigger on wake from sleep or screen unlock
+    /// Trigger on wake from sleep
     private func schedulePrewarm() {
-        logger.notice("Mac activity detected (wake/unlock), scheduling prewarm")
+        logger.notice("Mac woke from sleep, scheduling prewarm")
         Task {
             try? await Task.sleep(for: .seconds(3))
             await performPrewarm()
@@ -58,11 +48,6 @@ final class ModelPrewarmService: ObservableObject {
 
     private func performPrewarm() async {
         guard shouldPrewarm() else { return }
-
-        guard let audioURL = prewarmAudioURL else {
-            logger.error("❌ Prewarm audio file (sound7.wav) not found")
-            return
-        }
 
         guard
             let transcriptionConfiguration = ModeRuntimeResolver.transcriptionConfiguration(
@@ -78,11 +63,23 @@ final class ModelPrewarmService: ObservableObject {
         let startTime = Date()
 
         do {
-            let _ = try await serviceRegistry.transcribe(
-                audioURL: audioURL,
-                model: currentModel,
-                context: transcriptionConfiguration.requestContext
-            )
+            if currentModel.provider == .fluidAudio,
+                FluidAudioModelManager.isParakeetUnifiedModel(named: currentModel.name)
+            {
+                try await serviceRegistry.fluidAudioTranscriptionService.prewarmUnifiedModel(
+                    isRealtime: transcriptionConfiguration.isRealtimeEnabled
+                )
+            } else {
+                guard let audioURL = prewarmAudioURL else {
+                    logger.error("❌ Prewarm audio file (sound7.wav) not found")
+                    return
+                }
+                let _ = try await serviceRegistry.transcribe(
+                    audioURL: audioURL,
+                    model: currentModel,
+                    context: transcriptionConfiguration.requestContext
+                )
+            }
             let duration = Date().timeIntervalSince(startTime)
 
             logger.notice("Prewarm completed in \(String(format: "%.2f", duration), privacy: .public)s")

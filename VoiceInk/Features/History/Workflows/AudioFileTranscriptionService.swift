@@ -61,9 +61,12 @@ class AudioTranscriptionService: ObservableObject {
                 for: model,
                 realtimeEnabled: mode?.isRealtimeTranscriptionEnabled
             )
+            let vocabulary = CustomVocabularyService.shared.loadSavedVocabulary(from: modelContext)
             let requestContext = TranscriptionRequestContext(
                 language: language,
-                prompt: model.provider == .whisper ? WhisperPrompt.resolvedPrompt(for: language) : nil
+                prompt: model.provider == .whisper ? WhisperPrompt.resolvedPrompt(for: language) : nil,
+                vocabulary: vocabulary,
+                zoomTextPolishingEnabled: mode?.zoomTextPolishingEnabled ?? false
             )
             let modeName = (mode?.isEnabled == true) ? mode?.name : nil
             let modeEmoji = (mode?.isEnabled == true) ? mode?.icon.value : nil
@@ -71,12 +74,14 @@ class AudioTranscriptionService: ObservableObject {
             let transcriptionStart = Date()
             var text = try await serviceRegistry.transcribe(audioURL: url, model: model, context: requestContext)
             let transcriptionDuration = Date().timeIntervalSince(transcriptionStart)
-            text = TranscriptionOutputFilter.filter(text)
+            let modelOutput = text
+            text = TranscriptionOutputFilter.filter(text, language: language)
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            text = try await vocabulary.correctTranscription(text)
             let formattingConfiguration = ModeRuntimeResolver.transcriptionFormattingConfiguration(mode: mode)
 
             if formattingConfiguration.isTextFormattingEnabled {
-                text = ParagraphFormatter.format(text)
+                text = ParagraphFormatter.format(text, keepingLineBreaks: model.provider == .speechify)
             }
 
             text = WordReplacementService.shared.applyReplacements(to: text, using: modelContext)
@@ -84,11 +89,7 @@ class AudioTranscriptionService: ObservableObject {
 
             let audioAsset = AVURLAsset(url: url)
             let duration = CMTimeGetSeconds(try await audioAsset.load(.duration))
-            let recordingsDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[
-                0
-            ]
-            .appendingPathComponent("com.prakashjoshipax.VoiceInk")
-            .appendingPathComponent("Recordings")
+            let recordingsDirectory = AppDirectories.recordings
 
             let fileName = "retranscribed_\(UUID().uuidString).wav"
             let permanentURL = recordingsDirectory.appendingPathComponent(fileName)
@@ -125,23 +126,27 @@ class AudioTranscriptionService: ObservableObject {
                 do {
                     let enhancementResult = try await enhancementService.enhance(
                         text,
-                        configuration: enhancementConfiguration
+                        configuration: enhancementConfiguration,
+                        vocabulary: vocabulary
                     )
                     let newTranscription = Transcription(
                         text: originalText,
+                        rawText: modelOutput,
                         duration: duration,
                         enhancedText: enhancementResult.text,
                         audioFileURL: permanentURLString,
                         transcriptionModelName: model.displayName,
                         aiEnhancementModelName: enhancementConfiguration.modelName
                             ?? enhancementConfiguration.provider?.defaultModel,
-                        promptName: enhancementResult.promptName,
+                        promptName: enhancementResult.promptName
+                            ?? enhancementConfiguration.prompt?.title,
                         transcriptionDuration: transcriptionDuration,
                         enhancementDuration: enhancementResult.duration,
                         aiRequestSystemMessage: enhancementResult.systemMessage,
                         aiRequestUserMessage: enhancementResult.userMessage,
                         modeName: modeName,
-                        modeEmoji: modeEmoji
+                        modeEmoji: modeEmoji,
+                        transcriptionStatus: .completed
                     )
                     modelContext.insert(newTranscription)
                     do {
@@ -164,14 +169,18 @@ class AudioTranscriptionService: ObservableObject {
                     let failureMessage = EnhancementFailureFormatter.message(description: failureDescription)
                     let newTranscription = Transcription(
                         text: originalText,
+                        rawText: modelOutput,
                         duration: duration,
                         enhancedText: failureMessage,
                         audioFileURL: permanentURLString,
                         transcriptionModelName: model.displayName,
-                        promptName: nil,
+                        aiEnhancementModelName: enhancementConfiguration.modelName
+                            ?? enhancementConfiguration.provider?.defaultModel,
+                        promptName: enhancementConfiguration.prompt?.title,
                         transcriptionDuration: transcriptionDuration,
                         modeName: modeName,
-                        modeEmoji: modeEmoji
+                        modeEmoji: modeEmoji,
+                        transcriptionStatus: .completed
                     )
                     modelContext.insert(newTranscription)
                     do {
@@ -194,13 +203,15 @@ class AudioTranscriptionService: ObservableObject {
             } else {
                 let newTranscription = Transcription(
                     text: originalText,
+                    rawText: modelOutput,
                     duration: duration,
                     audioFileURL: permanentURLString,
                     transcriptionModelName: model.displayName,
                     promptName: nil,
                     transcriptionDuration: transcriptionDuration,
                     modeName: modeName,
-                    modeEmoji: modeEmoji
+                    modeEmoji: modeEmoji,
+                    transcriptionStatus: .completed
                 )
                 modelContext.insert(newTranscription)
                 do {

@@ -2,10 +2,9 @@ import Foundation
 import LLMkit
 
 struct ReasoningConfig {
-    // Gemini 3.8 Flash, 3.7 Flash, and 3.1 Pro Preview do not support "minimal".
+    // Gemini 3.8 Flash and 3.1 Pro Preview do not support "minimal".
     static let geminiLowThinkingModels: Set<String> = [
         "gemini-3.8-flash",
-        "gemini-3.7-flash",
         "gemini-3.1-pro-preview",
     ]
 
@@ -13,8 +12,6 @@ struct ReasoningConfig {
     static let geminiMinimalThinkingModels: Set<String> = [
         "gemini-3.6-flash",
         "gemini-3.5-flash-lite",
-        "gemini-3.5-flash",
-        "gemini-3.1-flash-lite",
     ]
 
     // Gemini 2.5 Flash-Lite is intentionally omitted because its Interactions
@@ -29,15 +26,16 @@ struct ReasoningConfig {
         return nil
     }
 
-    // OpenAI GPT-5 models support explicit "none"; GPT-4.1 models need no param.
+    // These OpenAI models support explicit "none" for low-latency enhancement.
     static let openAINoneReasoningModels: Set<String> = [
+        "gpt-6-luna",
+        "gpt-6-sol",
         "gpt-5.6-luna",
         "gpt-5.6-terra",
         "gpt-5.6-sol",
         "gpt-5.5",
         "gpt-5.4",
         "gpt-5.4-mini",
-        "gpt-5.4-nano",
     ]
 
     // Cerebras GPT-OSS has no true "none"; use lowest effort.

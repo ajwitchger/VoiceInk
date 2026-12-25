@@ -1,90 +1,143 @@
 import SwiftUI
 
+/// "Since you started" always covers all time.
 struct DashboardInsightsView: View {
     @Binding var selectedPeriod: DashboardInsightPeriod
-    let productivityPoints: [DashboardProductivityPoint]
-    let peakHoursSummary: DashboardPeakHoursSummary
-    let isPeakHoursLocked: Bool
-    let timeSavedSummary: DashboardTimeSavedSummary
-    let modelUsage: ModelUsageSummary
-    let modelPerformanceSummaries: [ModelPerformanceSummary]
-    let updatedAtText: String
-    let isRefreshingStats: Bool
+    let summary: DashboardStatsSummary
+    let width: CGFloat
     let onBack: () -> Void
-    let onRefreshStats: () -> Void
     let onViewModelUsage: () -> Void
     let onViewModelPerformance: () -> Void
 
+    private static let gap = DashboardHomeGrid.gap
+
+    private var column: CGFloat { max((width - Self.gap * 3) / 4, 0) }
+    private var double: CGFloat { column * 2 + Self.gap }
+    private var triple: CGFloat { column * 3 + Self.gap * 2 }
+    private var third: CGFloat { max((width - Self.gap * 2) / 3, 0) }
+
+    private var modelUsage: ModelUsageSummary {
+        summary.modelUsage(for: selectedPeriod)
+    }
+
+    private var modelPerformance: [ModelPerformanceSummary] {
+        summary.modelPerformance(for: selectedPeriod)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        let model = InsightsPeriodModel(summary: summary, period: selectedPeriod)
+        let colors = InsightModelColors(usage: modelUsage, performance: modelPerformance)
+
+        VStack(alignment: .leading, spacing: 18) {
             header
 
-            DashboardProductivitySummaryStrip(
-                summary: timeSavedSummary
+            DashboardHomeStory(
+                pieces: model.story,
+                accessibilityText: model.storyText,
+                fontSize: DisplayFontSize.small
             )
+            .padding(.bottom, 4)
 
-            DashboardProductivityCard(
-                period: $selectedPeriod,
-                points: productivityPoints,
-                updatedAtText: updatedAtText,
-                isRefreshingStats: isRefreshingStats,
-                onRefreshStats: onRefreshStats
-            )
+            VStack(spacing: Self.gap) {
+                HStack(alignment: .top, spacing: Self.gap) {
+                    DashboardJourneyTile(journey: DashboardHomeDetails.journey(summary: summary))
+                        .frame(width: triple)
 
-            insightSummaryCards
+                    VStack(spacing: Self.gap) {
+                        InsightsSavedTile(saved: model.saved, words: model.totals.words)
+                            .frame(minHeight: 140)
+                        InsightsDictationsTile(totals: model.totals)
+                            .frame(minHeight: 140)
+                    }
+                    .frame(width: column)
+                }
+                .fixedSize(horizontal: false, vertical: true)
 
-            ModelUsageCard(
-                summary: modelUsage,
-                onViewMore: onViewModelUsage
-            )
+                row(minHeight: 184) {
+                    DashboardModesTile(modes: model.modes)
+                        .frame(width: double)
+                    DashboardAppsTile(apps: model.apps, trackedWords: model.trackedWords)
+                        .frame(width: double)
+                }
 
-            ModelPerformanceCard(
-                summaries: modelPerformanceSummaries,
-                onViewMore: onViewModelPerformance
-            )
+                row(minHeight: 196) {
+                    DashboardPagesTile(words: model.totals.words)
+                        .frame(width: double)
+                    DashboardWaitTile(wait: model.wait)
+                        .frame(width: double)
+                }
+
+                // Three small tiles. Reliability stands in when "On this Mac" isn't worth showing.
+                row(minHeight: 184) {
+                    DashboardEnhancementTile(enhanced: model.enhancedSessions, sessions: model.sessions)
+                        .frame(width: third)
+                    if let share = model.localShare, share.isWorthShowing {
+                        InsightsOnDeviceTile(share: share)
+                            .frame(width: third)
+                    } else {
+                        DashboardReliabilityTile(reliability: model.reliability, emptyText: "Nothing recorded in this period.")
+                            .frame(width: third)
+                    }
+                    DashboardDaypartsTile(dayparts: model.dayparts)
+                        .frame(width: third)
+                }
+
+                row(minHeight: 0) {
+                    ModelUsageCard(
+                        usage: modelUsage,
+                        colors: colors,
+                        onViewDetails: onViewModelUsage
+                    )
+                    .frame(width: double)
+
+                    ModelPerformanceCard(
+                        performance: modelPerformance,
+                        activity: summary.activity(for: selectedPeriod),
+                        colors: colors,
+                        onViewDetails: onViewModelPerformance
+                    )
+                    .frame(width: double)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(width: width, alignment: .topLeading)
     }
 
-    private var insightSummaryCards: some View {
-        HStack(alignment: .top, spacing: DashboardLayout.columnSpacing) {
-            DashboardPeakHoursCard(summary: peakHoursSummary, isLocked: isPeakHoursLocked)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-
-            DashboardTimeSavedCard(summary: timeSavedSummary, period: selectedPeriod)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+    private func row<Content: View>(minHeight: CGFloat, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: Self.gap) {
+            content()
         }
-        .frame(height: 196)
+        .environment(\.dashboardTileMinHeight, minHeight)
+        .fixedSize(horizontal: false, vertical: true)
     }
+
+    // MARK: Header
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("VoiceInk Insights")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.Text.primary)
-
-                Text("A closer look at your VoiceInk usage.")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(AppTheme.Text.secondary)
+        HStack(alignment: .center, spacing: 14) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.callout.weight(.semibold))
+                    .frame(width: 34, height: 34)
             }
+            .buttonStyle(DashboardInsightButtonStyle())
+            .help("Back to dashboard")
+            .accessibilityLabel("Back to dashboard")
 
-            Spacer()
+            Text("Insights")
+                .font(.title.weight(.bold))
+                .tracking(-0.6)
+                .foregroundStyle(AppTheme.Text.primary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityAddTraits(.isHeader)
 
-            HStack(spacing: 8) {
-                AppIconButton(
-                    systemName: "chevron.left",
-                    help: "Back to dashboard",
-                    size: 34,
-                    iconSize: 12,
-                    cornerRadius: 17,
-                    action: onBack
-                )
+            Spacer(minLength: 16)
 
-                InsightPeriodPicker(
-                    title: "Insights period",
-                    selection: $selectedPeriod
-                )
+            // Chosen by header width only, so changing the period never flips it.
+            ViewThatFits(in: .horizontal) {
+                InsightsPeriodSwitcher(selection: $selectedPeriod, style: .segmented)
+                InsightsPeriodSwitcher(selection: $selectedPeriod, style: .compact)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

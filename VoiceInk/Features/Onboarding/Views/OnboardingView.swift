@@ -8,7 +8,7 @@ struct OnboardingView: View {
     @EnvironmentObject var aiService: AIService
     @EnvironmentObject var enhancementService: AIEnhancementService
     @StateObject private var coordinator = OnboardingCoordinator()
-    let contentMaxWidth: CGFloat = 560
+    let contentMaxWidth: CGFloat = 640
 
     var body: some View {
         let isTranscriptionModelDownloaded = coordinator.isTranscriptionModelDownloaded(
@@ -70,6 +70,9 @@ struct OnboardingView: View {
                                 $0,
                                 modelManager: fluidAudioModelManager
                             )
+                        },
+                        onCancelDownload: {
+                            fluidAudioModelManager.cancelDownload($0)
                         },
                         onVerificationChanged: coordinator.flow.refreshTranscriptionSetupVerification,
                         onBack: coordinator.flow.goToMicrophoneStep,
@@ -222,6 +225,22 @@ struct OnboardingView: View {
 
         }
         .frame(minWidth: 820, minHeight: 680)
+        .overlay(alignment: .topTrailing) {
+            Button("Skip") {
+                coordinator.flow.skipOnboarding {
+                    hasCompletedOnboardingV2 = true
+                }
+            }
+            .buttonStyle(.borderless)
+            .font(.body.weight(.medium))
+            .foregroundStyle(AppTheme.Text.primary)
+            .padding(8)
+            .contentShape(Rectangle())
+            .help("Skip the remaining onboarding steps")
+            .accessibilityLabel("Skip onboarding")
+            .padding(.trailing, 28)
+            .padding(.top, 20)
+        }
         .animation(.easeInOut(duration: 0.22), value: coordinator.stage)
         .onAppear {
             coordinator.flow.ensureDefaultOnboardingTranscriptionProvider()

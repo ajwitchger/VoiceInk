@@ -16,7 +16,8 @@ struct TranscriptionRuntimeConfiguration {
     var requestContext: TranscriptionRequestContext {
         TranscriptionRequestContext(
             language: language,
-            prompt: model.provider == .whisper ? WhisperPrompt.resolvedPrompt(for: language) : nil
+            prompt: model.provider == .whisper ? WhisperPrompt.resolvedPrompt(for: language) : nil,
+            zoomTextPolishingEnabled: mode.zoomTextPolishingEnabled
         )
     }
 }
@@ -32,9 +33,9 @@ struct EnhancementRuntimeConfiguration {
     let prompt: CustomPrompt?
     let provider: AIProvider?
     let modelName: String?
-    let useClipboardContext: Bool
-    let useSelectedTextContext: Bool
-    let useScreenCaptureContext: Bool
+
+    // Selected text is read just before enhancement, only when the prompt has its placeholder.
+    var useSelectedTextContext: Bool { prompt?.uses(.selectedText) ?? false }
 
     func replacingPrompt(_ prompt: CustomPrompt) -> EnhancementRuntimeConfiguration {
         EnhancementRuntimeConfiguration(
@@ -42,10 +43,7 @@ struct EnhancementRuntimeConfiguration {
             isEnabled: true,
             prompt: prompt,
             provider: provider,
-            modelName: modelName,
-            useClipboardContext: useClipboardContext,
-            useSelectedTextContext: useSelectedTextContext,
-            useScreenCaptureContext: useScreenCaptureContext
+            modelName: modelName
         )
     }
 }
@@ -53,7 +51,7 @@ struct EnhancementRuntimeConfiguration {
 struct OutputRuntimeConfiguration {
     let mode: ModeConfig?
     let outputMode: ModeOutputMode
-    let autoSendKey: AutoSendKey
+    let autoSendKey: FinishAndSendKey
     let customCommand: ModeCustomCommand?
 }
 
@@ -82,14 +80,17 @@ enum ModeRuntimeResolver {
         }
 
         guard
-            let model = transcriptionModelManager.allAvailableModels.first(where: {
-                $0.name == modelName
-            })
+            let model = TranscriptionModelRegistry.model(
+                forSelectionKey: modelName,
+                in: transcriptionModelManager.allAvailableModels
+            )
         else {
             return .modelNotFound(mode: mode)
         }
 
-        guard transcriptionModelManager.usableModels.contains(where: { $0.name == modelName }) else {
+        guard transcriptionModelManager.usableModels.contains(where: {
+            $0.selectionKey == model.selectionKey
+        }) else {
             return .unavailable(mode: mode, model: model)
         }
 
@@ -170,10 +171,7 @@ enum ModeRuntimeResolver {
             isEnabled: mode?.isAIEnhancementEnabled ?? false,
             prompt: prompt,
             provider: provider,
-            modelName: modelName,
-            useClipboardContext: provider == .voiceInkRefine ? false : mode?.useClipboardContext ?? false,
-            useSelectedTextContext: provider == .voiceInkRefine ? false : mode?.useSelectedTextContext ?? true,
-            useScreenCaptureContext: provider == .voiceInkRefine ? false : mode?.useScreenCapture ?? false
+            modelName: modelName
         )
     }
 
@@ -183,7 +181,7 @@ enum ModeRuntimeResolver {
         return OutputRuntimeConfiguration(
             mode: mode,
             outputMode: mode?.outputMode ?? .paste,
-            autoSendKey: mode?.autoSendKey ?? .none,
+            autoSendKey: mode?.outputMode == .paste ? (mode?.autoSendKey ?? .none) : .none,
             customCommand: mode?.customCommand
         )
     }
@@ -227,15 +225,15 @@ enum ModeRuntimeResolver {
         }
 
         if provider == .voiceInkRefine {
-            return provider.defaultModel
+            return VoiceInkRefineService.resolvedModelName(configuredModelName)
         }
 
         let models = aiService.availableModels(for: provider)
         if let configuredModelName,
-            !configuredModelName.isEmpty,
-            (models.isEmpty || models.contains(configuredModelName))
+            !configuredModelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            (provider.supportsCustomModelID || models.isEmpty || models.contains(configuredModelName))
         {
-            return configuredModelName
+            return configuredModelName.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
         if let firstModel = models.first {

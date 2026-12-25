@@ -1,201 +1,75 @@
 import SwiftData
 import SwiftUI
 
-enum SortMode: String {
-    case originalAsc = "originalAsc"
-    case originalDesc = "originalDesc"
-    case replacementAsc = "replacementAsc"
-    case replacementDesc = "replacementDesc"
-}
-
-enum SortColumn {
-    case original
-    case replacement
-}
-
 struct WordReplacementView: View {
     @Query private var wordReplacements: [WordReplacement]
     @Environment(\.modelContext) private var modelContext
+    let onEdit: (WordReplacement) -> Void
     @State private var showAlert = false
-    @State private var editingReplacement: WordReplacement? = nil
     @State private var alertMessage = ""
-    @State private var sortMode: SortMode = .originalAsc
+    @State private var sortMode: WordReplacementSortMode = .originalAsc
     @State private var originalWord = ""
     @State private var replacementWord = ""
     @State private var showInfoPopover = false
 
-    init() {
-        if let savedSort = UserDefaults.standard.string(forKey: "wordReplacementSortMode"),
-            let mode = SortMode(rawValue: savedSort)
-        {
-            _sortMode = State(initialValue: mode)
-        }
+    init(onEdit: @escaping (WordReplacement) -> Void) {
+        self.onEdit = onEdit
+        _sortMode = State(initialValue: DictionarySortService.shared.savedWordReplacementMode())
     }
 
     private var sortedReplacements: [WordReplacement] {
-        switch sortMode {
-        case .originalAsc:
-            return wordReplacements.sorted {
-                $0.originalText.localizedCaseInsensitiveCompare($1.originalText) == .orderedAscending
-            }
-        case .originalDesc:
-            return wordReplacements.sorted {
-                $0.originalText.localizedCaseInsensitiveCompare($1.originalText) == .orderedDescending
-            }
-        case .replacementAsc:
-            return wordReplacements.sorted {
-                $0.replacementText.localizedCaseInsensitiveCompare($1.replacementText) == .orderedAscending
-            }
-        case .replacementDesc:
-            return wordReplacements.sorted {
-                $0.replacementText.localizedCaseInsensitiveCompare($1.replacementText) == .orderedDescending
-            }
-        }
+        DictionarySortService.shared.sortWordReplacements(wordReplacements, by: sortMode)
     }
 
-    private func toggleSort(for column: SortColumn) {
-        switch column {
-        case .original:
-            sortMode = (sortMode == .originalAsc) ? .originalDesc : .originalAsc
-        case .replacement:
-            sortMode = (sortMode == .replacementAsc) ? .replacementDesc : .replacementAsc
-        }
-        UserDefaults.standard.set(sortMode.rawValue, forKey: "wordReplacementSortMode")
+    private var trimmedOriginal: String {
+        originalWord.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedReplacement: String {
+        replacementWord.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canAdd: Bool {
+        !trimmedOriginal.isEmpty && !trimmedReplacement.isEmpty
+            && !WordReplacementVariants.parse(trimmedOriginal).isEmpty
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !wordReplacements.isEmpty {
-                VStack(spacing: 0) {
-                    HStack {
-                        Text(String(localized: "Word Replacements (\(wordReplacements.count))"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(AppTheme.Text.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            listHeader
 
-                        Spacer()
+            VStack(spacing: 0) {
+                DictionaryComposerRow(canAdd: canAdd, addHelp: "Add word replacement", onAdd: addReplacement) {
+                    TextField("", text: $originalWord, prompt: Text("Original text (use commas for multiple)"))
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .onSubmit { addReplacement() }
+                        .labelsHidden()
 
-                        DictionaryEdgeActionButton(
-                            title: isAscending ? "ASC" : "DESC",
-                            systemImage: isAscending ? "chevron.up" : "chevron.down",
-                            help: "Reverse sort order",
-                            action: toggleSortDirection
-                        )
-                    }
-                    .padding(.bottom, 4)
+                    Image(systemName: "arrow.right")
+                        .foregroundStyle(AppTheme.Text.muted)
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 10)
 
-                    HStack(spacing: 8) {
-                        Button(action: { toggleSort(for: .original) }) {
-                            HStack(spacing: 4) {
-                                Text("Original")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(isSortingOriginal ? AppTheme.Text.primary : AppTheme.Text.secondary)
-
-                                if isSortingOriginal {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(AppTheme.Text.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Sort by original")
-
-                        Image(systemName: "arrow.right")
-                            .foregroundColor(.secondary)
-                            .font(.system(size: 10))
-                            .frame(width: 10)
-
-                        Button(action: { toggleSort(for: .replacement) }) {
-                            HStack(spacing: 4) {
-                                Text("Replacement")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(isSortingOriginal ? AppTheme.Text.secondary : AppTheme.Text.primary)
-
-                                if !isSortingOriginal {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(AppTheme.Text.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Sort by replacement")
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 8)
-
-                    Divider()
-
-                    LazyVStack(spacing: 0) {
-                        ForEach(sortedReplacements, id: \.persistentModelID) { replacement in
-                            ReplacementRow(
-                                original: replacement.originalText,
-                                replacement: replacement.replacementText,
-                                onDelete: { removeReplacement(replacement) },
-                                onEdit: { editingReplacement = replacement }
-                            )
-
-                            if replacement.persistentModelID != sortedReplacements.last?.persistentModelID {
-                                Divider()
-                            }
-                        }
-                    }
-                }
-                .padding(.top, 4)
-            }
-
-            HStack(spacing: 8) {
-                TextField("", text: $originalWord, prompt: Text("Original text (use commas for multiple)"))
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13))
-                    .onSubmit { addReplacement() }
-                    .labelsHidden()
-
-                Image(systemName: "arrow.right")
-                    .foregroundColor(.secondary)
-                    .font(.system(size: 10))
-                    .frame(width: 10)
-
-                TextField("", text: $replacementWord, prompt: Text("Replacement text"))
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13))
-                    .onSubmit { addReplacement() }
-                    .labelsHidden()
-            }
-
-            HStack {
-                DictionaryEdgeActionButton(
-                    title: "Examples",
-                    systemImage: "info.circle",
-                    help: "Word replacement examples"
-                ) {
-                    showInfoPopover.toggle()
-                }
-                .popover(isPresented: $showInfoPopover) {
-                    WordReplacementInfoPopover()
+                    TextField("", text: $replacementWord, prompt: Text("Replacement text"))
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .onSubmit { addReplacement() }
+                        .labelsHidden()
                 }
 
-                Spacer()
+                Divider()
+                    .opacity(0.6)
 
-                DictionaryEdgeActionButton(
-                    title: "Add",
-                    systemImage: "plus",
-                    shortcut: "↵",
-                    help: "Add word replacement",
-                    isDisabled: originalWord.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        || replacementWord.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                    action: addReplacement
-                )
+                if wordReplacements.isEmpty {
+                    DictionaryEmptyState(kind: .replacements)
+                } else {
+                    replacementRows
+                }
             }
+            .appGroupedCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sheet(isPresented: isEditingReplacement) {
-            if let editingReplacement {
-                EditReplacementSheet(replacement: editingReplacement, modelContext: modelContext)
-            }
-        }
         .alert("Word Replacement", isPresented: $showAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -203,9 +77,66 @@ struct WordReplacementView: View {
         }
     }
 
+    private var replacementRows: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(Array(sortedReplacements.enumerated()), id: \.element.persistentModelID) {
+                index, replacement in
+                ReplacementRow(
+                    original: replacement.originalText,
+                    replacement: replacement.replacementText,
+                    onDelete: { removeReplacement(replacement) },
+                    onEdit: { onEdit(replacement) },
+                    onRemoveSource: { source in
+                        removeSource(source, from: replacement)
+                    }
+                )
+                .overlay(alignment: .top) {
+                    if index > 0 {
+                        Divider()
+                            .opacity(0.6)
+                    }
+                }
+            }
+        }
+    }
+
+    private var listHeader: some View {
+        DictionaryListHeader(title: "Replacements", count: wordReplacements.count) {
+            DictionaryInfoButton(isPresented: $showInfoPopover, help: "Word replacement examples") {
+                WordReplacementInfoPopover()
+            }
+        } accessory: {
+            if !wordReplacements.isEmpty {
+                DictionarySortMenu<WordReplacementSortMode>(
+                    selection: sortBinding,
+                    options: [
+                        (.originalAsc, "Original A–Z"),
+                        (.originalDesc, "Original Z–A"),
+                        (.replacementAsc, "Replacement A–Z"),
+                        (.replacementDesc, "Replacement Z–A"),
+                        (.newest, "Newest First"),
+                        (.oldest, "Oldest First"),
+                    ]
+                )
+            }
+        }
+    }
+
+    private var sortBinding: Binding<WordReplacementSortMode> {
+        Binding(
+            get: { sortMode },
+            set: { mode in
+                sortMode = mode
+                DictionarySortService.shared.saveWordReplacementMode(mode)
+            }
+        )
+    }
+
     private func addReplacement() {
-        let original = originalWord.trimmingCharacters(in: .whitespacesAndNewlines)
-        let replacement = replacementWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        let original = trimmedOriginal
+        let replacement = trimmedReplacement
+        guard !original.isEmpty, !replacement.isEmpty,
+            !WordReplacementVariants.parse(original).isEmpty else { return }
         if let error = DictionaryService.addWordReplacement(
             original: original, replacement: replacement, existing: Array(wordReplacements), context: modelContext)
         {
@@ -217,131 +148,164 @@ struct WordReplacementView: View {
         replacementWord = ""
     }
 
-    private var isAscending: Bool {
-        sortMode == .originalAsc || sortMode == .replacementAsc
-    }
-
-    private var isSortingOriginal: Bool {
-        sortMode == .originalAsc || sortMode == .originalDesc
-    }
-
-    private func toggleSortDirection() {
-        switch sortMode {
-        case .originalAsc: sortMode = .originalDesc
-        case .originalDesc: sortMode = .originalAsc
-        case .replacementAsc: sortMode = .replacementDesc
-        case .replacementDesc: sortMode = .replacementAsc
-        }
-        UserDefaults.standard.set(sortMode.rawValue, forKey: "wordReplacementSortMode")
-    }
-
     private func removeReplacement(_ replacement: WordReplacement) {
-        modelContext.delete(replacement)
-
-        do {
-            try modelContext.save()
-        } catch {
-            // Rollback the delete to restore UI consistency
-            modelContext.rollback()
-            alertMessage = String(
-                format: String(localized: "Failed to remove replacement: %@"), error.localizedDescription)
+        if let error = DictionaryService.removeWordReplacement(replacement, context: modelContext) {
+            alertMessage = error
             showAlert = true
         }
     }
 
-    private var isEditingReplacement: Binding<Bool> {
-        Binding(
-            get: { editingReplacement != nil },
-            set: { isPresented in
-                if !isPresented {
-                    editingReplacement = nil
+    private func removeSource(_ source: String, from replacement: WordReplacement) {
+        let sources = WordReplacementVariants.parse(replacement.originalText)
+        guard sources.contains(source) else { return }
+
+        if let error = DictionaryService.removeWordReplacementSource(
+            source,
+            from: replacement,
+            context: modelContext
+        ) {
+            alertMessage = error
+            showAlert = true
+            return
+        }
+        NotificationCenter.default.post(name: .wordReplacementsDidChange, object: nil)
+    }
+}
+
+struct DictionaryListHeader<Info: View, Accessory: View>: View {
+    let title: LocalizedStringKey
+    let count: Int
+    @ViewBuilder let info: () -> Info
+    @ViewBuilder let accessory: () -> Accessory
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Text(title)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(AppTheme.Text.secondary)
+
+            Text(verbatim: "\(count)")
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.Text.muted)
+
+            info()
+
+            Spacer(minLength: 8)
+
+            accessory()
+        }
+        .padding(.horizontal, 4)
+        .frame(minHeight: 24)
+        .padding(.bottom, 7)
+    }
+}
+
+struct DictionaryInfoButton<Content: View>: View {
+    @Binding var isPresented: Bool
+    let help: LocalizedStringKey
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Button {
+            isPresented.toggle()
+        } label: {
+            Image(systemName: "info.circle")
+                .font(.callout)
+                .foregroundStyle(AppTheme.Text.secondary)
+        }
+        .buttonStyle(.borderless)
+        .help(help)
+        .popover(isPresented: $isPresented, content: content)
+    }
+}
+
+struct DictionarySortMenu<Mode: Hashable>: View {
+    @Binding var selection: Mode
+    let options: [(Mode, LocalizedStringKey)]
+
+    var body: some View {
+        Menu {
+            Picker("Sort", selection: $selection) {
+                ForEach(options.indices, id: \.self) { index in
+                    Text(options[index].1).tag(options[index].0)
                 }
             }
-        )
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 3) {
+                Text("Sort:")
+                if let current = options.first(where: { $0.0 == selection }) {
+                    Text(current.1)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.bold))
+            }
+            .font(.subheadline)
+            .foregroundStyle(AppTheme.Text.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Change sort order")
     }
 }
 
 struct WordReplacementInfoPopover: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("How to use Word Replacements")
-                .font(.headline)
+                .font(.body.weight(.semibold))
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Separate multiple originals with commas:")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .dictionaryInfoText()
 
                 Text("Voicing, Voice ink, Voiceing")
-                    .font(.callout)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.textBackgroundColor))
-                    .cornerRadius(6)
+                    .dictionaryExampleBox()
             }
+
+            Text("Scroll horizontally to view all phrases.")
+                .dictionaryInfoText()
 
             Divider()
 
             Text("Examples")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
+                .dictionaryInfoLabel()
 
-            VStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Original:")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text("my website link")
-                            .font(.callout)
-                    }
+            VStack(spacing: 8) {
+                example(original: Text("my website link"), replacement: Text(verbatim: "https://tryvoiceink.com"))
+                example(original: Text("Voicing, Voice ink"), replacement: Text("VoiceInk"))
+            }
 
-                    Image(systemName: "arrow.right")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+            DictionaryLearnMoreLink()
+        }
+        .padding(16)
+        .frame(width: 380)
+    }
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Replacement:")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text(verbatim: "https://tryvoiceink.com")
-                            .font(.callout)
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.textBackgroundColor))
-                .cornerRadius(6)
+    private func example(original: Text, replacement: Text) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Original:")
+                    .dictionaryInfoLabel()
+                original
+                    .font(.callout)
+            }
 
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Original:")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text("Voicing, Voice ink")
-                            .font(.callout)
-                    }
+            Image(systemName: "arrow.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppTheme.Text.secondary)
 
-                    Image(systemName: "arrow.right")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Replacement:")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text("VoiceInk")
-                            .font(.callout)
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.textBackgroundColor))
-                .cornerRadius(6)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Replacement:")
+                    .dictionaryInfoLabel()
+                replacement
+                    .font(.callout)
             }
         }
-        .padding()
-        .frame(width: 380)
+        .dictionaryExampleBox()
     }
 }
 
@@ -350,62 +314,90 @@ struct ReplacementRow: View {
     let replacement: String
     let onDelete: () -> Void
     let onEdit: () -> Void
-    @State private var isEditHovered = false
-    @State private var isDeleteHovered = false
+    let onRemoveSource: (String) -> Void
+
+    @State private var isHovered = false
+
+    private var sources: [String] {
+        WordReplacementVariants.parse(original)
+    }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(original)
-                .font(.system(size: 13))
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Image(systemName: "arrow.right")
-                .foregroundColor(.secondary)
-                .font(.system(size: 10))
-                .frame(width: 10)
-
-            ZStack(alignment: .trailing) {
-                Text(replacement)
-                    .font(.system(size: 13))
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.trailing, 50)
-
+        HStack(spacing: 10) {
+            ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    Button(action: onEdit) {
-                        Image(systemName: "pencil.circle.fill")
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundColor(isEditHovered ? AppTheme.Accent.primary : .secondary)
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Edit replacement")
-                    .onHover { hover in
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isEditHovered = hover
-                        }
-                    }
-
-                    Button(action: onDelete) {
-                        Image(systemName: "xmark.circle.fill")
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(isDeleteHovered ? AppTheme.Status.error : .secondary)
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Remove replacement")
-                    .onHover { hover in
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isDeleteHovered = hover
+                    ForEach(sources, id: \.self) { source in
+                        ReplacementSourcePill(
+                            source: source,
+                            showsRemoveButton: sources.count > 1
+                        ) {
+                            onRemoveSource(source)
                         }
                     }
                 }
             }
-            .frame(maxWidth: .infinity)
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(original)
+
+            Image(systemName: "arrow.right")
+                .foregroundStyle(AppTheme.Text.muted)
+                .font(.caption.weight(.semibold))
+                .frame(width: 10)
+
+            ScrollView(.horizontal) {
+                Text(replacement)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(AppTheme.Text.primary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(replacement)
+
+            Menu {
+                Button("Edit", action: onEdit)
+                Divider()
+                Button("Delete", role: .destructive, action: onDelete)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    .foregroundStyle(AppTheme.Text.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("More")
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, ModelCatalogLayout.rowInset)
+        .frame(minHeight: 44)
+        .background(isHovered ? AppTheme.Surface.subtle : .clear)
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .onTapGesture(perform: onEdit)
+        .accessibilityAction(named: Text("Edit"), onEdit)
+        .contextMenu {
+            Button("Edit", action: onEdit)
+            Divider()
+            Button("Delete", role: .destructive, action: onDelete)
+        }
+    }
+}
+
+private struct ReplacementSourcePill: View {
+    let source: String
+    let showsRemoveButton: Bool
+    let onRemove: () -> Void
+
+    var body: some View {
+        AppPill(
+            onRemove: showsRemoveButton ? onRemove : nil,
+            removeHelp: "Remove \(source) from Word Replacements",
+            removeAccessibilityLabel: "Remove \(source) from Word Replacements"
+        ) {
+            Text(source)
+                .fixedSize(horizontal: true, vertical: false)
+        }
     }
 }

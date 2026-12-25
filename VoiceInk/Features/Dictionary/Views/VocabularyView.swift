@@ -1,11 +1,6 @@
 import SwiftData
 import SwiftUI
 
-enum VocabularySortMode: String {
-    case wordAsc = "wordAsc"
-    case wordDesc = "wordDesc"
-}
-
 struct VocabularyView: View {
     @Query private var vocabularyWords: [VocabularyWord]
     @Environment(\.modelContext) private var modelContext
@@ -13,78 +8,45 @@ struct VocabularyView: View {
     @State private var showAlert = false
     @State private var alertMessage = ""
     @State private var sortMode: VocabularySortMode = .wordAsc
+    @State private var showInfoPopover = false
 
     init() {
-        if let savedSort = UserDefaults.standard.string(forKey: "vocabularySortMode"),
-            let mode = VocabularySortMode(rawValue: savedSort)
-        {
-            _sortMode = State(initialValue: mode)
-        }
+        _sortMode = State(initialValue: DictionarySortService.shared.savedVocabularyMode())
     }
 
     private var sortedItems: [VocabularyWord] {
-        switch sortMode {
-        case .wordAsc:
-            return vocabularyWords.sorted { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedAscending }
-        case .wordDesc:
-            return vocabularyWords.sorted { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedDescending }
-        }
+        DictionarySortService.shared.sortVocabulary(vocabularyWords, by: sortMode)
     }
 
-    private func toggleSort() {
-        sortMode = (sortMode == .wordAsc) ? .wordDesc : .wordAsc
-        UserDefaults.standard.set(sortMode.rawValue, forKey: "vocabularySortMode")
+    private var canAdd: Bool {
+        !newWord.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !vocabularyWords.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text(String(localized: "Vocabulary Words (\(vocabularyWords.count))"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(AppTheme.Text.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            listHeader
 
-                        Spacer()
-
-                        DictionaryEdgeActionButton(
-                            title: sortMode == .wordAsc ? "ASC" : "DESC",
-                            systemImage: sortMode == .wordAsc ? "chevron.up" : "chevron.down",
-                            help: "Sort alphabetically",
-                            action: toggleSort
-                        )
-                    }
-
-                    FlowLayout(spacing: 8) {
-                        ForEach(sortedItems) { item in
-                            VocabularyWordView(item: item) {
-                                removeWord(item)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
+            VStack(spacing: 0) {
+                DictionaryComposerRow(canAdd: canAdd, addHelp: "Add word", onAdd: addWords) {
+                    TextField("", text: $newWord, prompt: Text("Add word to vocabulary"))
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .onSubmit { addWords() }
+                        .labelsHidden()
                 }
-                .padding(.top, 4)
+
+                Divider()
+                    .opacity(0.6)
+
+                if vocabularyWords.isEmpty {
+                    DictionaryEmptyState(kind: .vocabulary)
+                } else {
+                    wordFlow
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
             }
-
-            TextField("", text: $newWord, prompt: Text("Add word to vocabulary"))
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13))
-                .onSubmit { addWords() }
-                .labelsHidden()
-
-            HStack {
-                Spacer()
-
-                DictionaryEdgeActionButton(
-                    title: "Add",
-                    systemImage: "plus",
-                    shortcut: "↵",
-                    help: "Add word",
-                    isDisabled: newWord.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                    action: addWords
-                )
-            }
+            .appGroupedCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .alert("Vocabulary", isPresented: $showAlert) {
@@ -92,6 +54,46 @@ struct VocabularyView: View {
         } message: {
             Text(alertMessage)
         }
+    }
+
+    private var wordFlow: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(sortedItems) { item in
+                VocabularyWordView(item: item) {
+                    removeWord(item)
+                }
+            }
+        }
+    }
+
+    private var listHeader: some View {
+        DictionaryListHeader(title: "Vocabulary", count: vocabularyWords.count) {
+            DictionaryInfoButton(isPresented: $showInfoPopover, help: "Vocabulary examples") {
+                VocabularyInfoPopover()
+            }
+        } accessory: {
+            if !vocabularyWords.isEmpty {
+                DictionarySortMenu<VocabularySortMode>(
+                    selection: sortBinding,
+                    options: [
+                        (.wordAsc, "A–Z"),
+                        (.wordDesc, "Z–A"),
+                        (.newest, "Newest First"),
+                        (.oldest, "Oldest First"),
+                    ]
+                )
+            }
+        }
+    }
+
+    private var sortBinding: Binding<VocabularySortMode> {
+        Binding(
+            get: { sortMode },
+            set: { mode in
+                sortMode = mode
+                DictionarySortService.shared.saveVocabularyMode(mode)
+            }
+        )
     }
 
     private func addWords() {
@@ -108,55 +110,50 @@ struct VocabularyView: View {
     }
 
     private func removeWord(_ word: VocabularyWord) {
-        modelContext.delete(word)
-
-        do {
-            try modelContext.save()
-        } catch {
-            // Rollback the delete to restore UI consistency
-            modelContext.rollback()
-            alertMessage = String(format: String(localized: "Failed to remove word: %@"), error.localizedDescription)
+        if let error = DictionaryService.removeVocabularyWord(word, context: modelContext) {
+            alertMessage = error
             showAlert = true
         }
+    }
+}
+
+struct VocabularyInfoPopover: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("How to use Vocabulary")
+                .font(.body.weight(.semibold))
+
+            Text(
+                "Vocabulary helps supported transcription models and AI enhancement preserve important names, technical terms, and unique spellings."
+            )
+            .dictionaryInfoText()
+
+            Text("Add one entry at a time, or paste multiple entries separated by commas.")
+                .dictionaryInfoText()
+
+            Divider()
+
+            Text("Examples")
+                .dictionaryInfoLabel()
+
+            Text(verbatim: "Prakash, VoiceInk, SwiftData, WebSocket")
+                .dictionaryExampleBox()
+
+            DictionaryLearnMoreLink()
+        }
+        .padding(16)
+        .frame(width: 320)
     }
 }
 
 struct VocabularyWordView: View {
     let item: VocabularyWord
     let onDelete: () -> Void
-    @State private var isDeleteHovered = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        AppPill(onRemove: onDelete, removeHelp: "Remove word") {
             Text(item.word)
-                .font(.system(size: 13))
                 .lineLimit(1)
-                .foregroundColor(.primary)
-
-            Button(action: onDelete) {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isDeleteHovered ? AppTheme.Status.error : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(.borderless)
-            .help("Remove word")
-            .onHover { hover in
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isDeleteHovered = hover
-                }
-            }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(AppTheme.Surface.window.opacity(0.4))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(AppTheme.Border.subtle, lineWidth: 1)
-        }
-        .shadow(color: Color.black.opacity(0.05), radius: 2, y: 1)
     }
 }

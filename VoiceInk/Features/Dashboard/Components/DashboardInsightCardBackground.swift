@@ -1,53 +1,55 @@
 import SwiftUI
 
 struct DashboardInsightCardBackground: View {
-    var cornerRadius: CGFloat = DashboardLayout.cardCornerRadius
+    var cornerRadius: CGFloat = AppTheme.Radius.xlarge
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.86))
+        AppGroupedCardBackground(cornerRadius: cornerRadius)
+    }
+}
 
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color(nsColor: .windowBackgroundColor).opacity(0.62), location: 0),
-                            .init(color: Color(nsColor: .controlBackgroundColor).opacity(0.38), location: 0.46),
-                            .init(color: AppTheme.Surface.subtle.opacity(0.62), location: 1),
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+extension View {
+    func dashboardInsightCardStyle(
+        padding: CGFloat = 22,
+        alignment: Alignment = .leading
+    ) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .background(DashboardInsightCardBackground())
+    }
+}
 
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color.white.opacity(0.075), location: 0),
-                            .init(color: Color.clear, location: 0.42),
-                            .init(color: Color.black.opacity(0.045), location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+struct DashboardInsightButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        DashboardInsightButtonBody(label: configuration.label, isPressed: configuration.isPressed)
+    }
+}
 
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color.white.opacity(0.20), location: 0),
-                            .init(color: AppTheme.Border.subtle.opacity(0.60), location: 0.55),
-                            .init(color: Color.primary.opacity(0.08), location: 1),
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+private struct DashboardInsightButtonBody<Label: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    let label: Label
+    let isPressed: Bool
+
+    var body: some View {
+        label
+            .foregroundStyle(AppTheme.Text.primary)
+            .background {
+                Capsule()
+                    .fill(AppTheme.GroupedCard.fill)
+                    .overlay(Capsule().strokeBorder(AppTheme.GroupedCard.border, lineWidth: 1))
+                    .overlay {
+                        if isHovered || isPressed {
+                            Capsule().fill(AppTheme.Surface.subtle)
+                        }
+                    }
+                    .shadow(color: AppTheme.GroupedCard.shadow, radius: 2, y: 1)
+            }
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (isPressed ? 0.8 : 1) : 0.45)
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
     }
 }
