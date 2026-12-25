@@ -19,8 +19,13 @@ run_logged() {
     return 1
 }
 
+# The tests run inside "VoiceInk Dev.app". Left behind, macOS offers it beside the real app in System Settings and
+# Shortcuts. The rest of the build folder stays, so the next run is faster.
+remove_test_app() { rm -rf "$TREE/build/fork-tests/Build/Products"; }
+
 # `make local` always overwrites ~/Downloads/VoiceInk.app, so an existing copy waits elsewhere.
 cleanup() {
+    remove_test_app
     rm -rf "$TREE/.local-build" "$STATE_DIR/staged.partial"
     if [[ -n "$aside" ]]; then
         [[ -z "$download_is_ours" ]] || rm -rf "$DOWNLOAD"
@@ -60,6 +65,7 @@ run_logged verify-tests xcodebuild test -project "$TREE/VoiceInk.xcodeproj" -sch
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) LOCAL_BUILD' \
     -skipPackagePluginValidation -skipMacroValidation ||
     die "Unit tests failed."
+remove_test_app
 
 log_info "Building the signed app..."
 aside="$(mktemp -d "$STATE_DIR/download.XXXXXX")"

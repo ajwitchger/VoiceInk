@@ -100,6 +100,17 @@ Permissions belong to the signing certificate. If they reset after an update:
 2. In System Settings > Privacy & Security, remove VoiceInk from the affected lists, then add it again.
 3. Reopen VoiceInk.
 
+macOS 27.3 renamed the Accessibility permission to **System & App Protection Override**. VoiceInk needs it for its
+shortcuts and for pasting into other apps. To add it:
+
+1. Click **+** and choose VoiceInk from Applications.
+2. Choose **Override System Protections**. With **Choose Apps**, VoiceInk's shortcuts receive no key presses.
+3. Check that the warning names **VoiceInk.app**. Click every **OK**, then **Allow System & App Protection Override**.
+   The warning lists everything the permission makes possible, so allow it only if you trust the app.
+
+"VoiceInk Dev" is the app that runs the unit tests. `just verify` and `just update` delete it when the tests end, and
+it never needs a permission. If it is in a list, remove it.
+
 ## Changing the runners
 
 `just test-tools` tests them against throwaway repositories and fake apps. `just sync` and `just verify` run those two

@@ -373,6 +373,28 @@ verify_test_failure() {
     assert_file "$STATE_DIR/staged/record" old
 }
 
+# The test app would show up as a second VoiceInk in System Settings and Shortcuts.
+verify_removes_test_app() {
+    verify_env
+    local products="$TREE/build/fork-tests/Build/Products"
+    stub xcodebuild 'case "$*" in
+-version) print "Build version 99A1" ;;
+test*) mkdir -p "$FX/tree/build/fork-tests/Build/Products/Debug/VoiceInk Dev.app"; [[ ! -e "$FX/tests_fail" ]] ;;
+*-showBuildSettings*) print "    MARKETING_VERSION = 9.9" ;;
+esac'
+    stub make '[[ ! -e "$2/build/fork-tests/Build/Products" ]] || : >| "$FX/still_there"
+cp -R "$FX/built.app" "$FX/home/Downloads/VoiceInk.app"'
+    run verify.sh "$TREE"
+    assert_rc 0
+    assert_called '^xcodebuild test'
+    assert_absent "$D/still_there"
+    assert_absent "$products"
+    : >| "$D/tests_fail"
+    run verify.sh "$TREE"
+    assert_rc 1
+    assert_absent "$products"
+}
+
 verify_rejects_adhoc() {
     verify_env; old_staged
     print 'cdhash H"0123"' >| "$D/requirement"
@@ -1309,6 +1331,7 @@ typeset -ga SCENARIOS=(
     engine_target_picks_newest_stable engine_target_honors_pin engine_target_offline
     engine_build_failure_keeps_old engine_swap_restore engine_first_install engine_commit
     verify_stages_app verify_tests_use_debug verify_test_failure verify_rejects_adhoc
+    verify_removes_test_app
     verify_rejects_wrong_bundle_id verify_rejects_wrong_version verify_keeps_existing_download verify_needs_engine
     install_swaps_and_records install_backs_up_after_quit install_app_wont_quit install_new_app_exits
     install_in_memory_fallback install_first_time install_move_refused install_interrupted_then_recover
