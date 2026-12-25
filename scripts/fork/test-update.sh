@@ -140,7 +140,8 @@ progress_on_terminal() {
     stub make 'sleep 1.5; cp -R "$FX/built.app" "$FX/home/Downloads/VoiceInk.app"'
     run_tty verify.sh "$TREE"
     assert_rc 0
-    assert_contains "1s of about 1m40s"
+    # Whole seconds: a late redraw can go from 0s straight to 2s.
+    [[ "$out" == *[1-3]"s of about 1m40s"* ]] || fail "the time did not advance (output: ${out[1,300]})"
     # The bar is erased before the next message.
     assert_contains $'\r\e[K🔍 Checking the build'
     [[ "$(<"$STATE_DIR/durations/verify-build")" == [1-9] ]] || fail "the new duration was not saved"
@@ -176,7 +177,7 @@ progress_health_check() {
     export HEALTH_SECONDS=2 PROGRESS_DELAY=0
     run_tty install.sh install
     assert_rc 0
-    assert_contains "1s so far"
+    [[ "$out" == *[1-3]"s so far"* ]] || fail "the time did not advance (output: ${out[1,300]})"
     assert_contains "Installed VoiceInk 2."
     # The check's own result must not pick up the progress text.
     assert_not_contains "health check"
@@ -894,6 +895,22 @@ doctor_reads_upstream_floors() {
     assert_contains "6.4.4"
 }
 
+# cmake comes from neither macOS nor Xcode. git and just must exist for doctor to be running at all.
+doctor_checks_only_cmake() {
+    update_env
+    git -C "$FORK" remote set-url --push upstream DISABLE
+    git -C "$FORK" fetch -q upstream
+    run_fork doctor.sh
+    assert_rc 0
+    assert_contains "cmake"
+    assert_not_contains "✅ git"
+    assert_not_contains "✅ just"
+    rm "$D/bin/cmake"
+    PATH="$D/bin:/usr/bin:/bin:/usr/sbin:/sbin" run_fork doctor.sh
+    assert_rc 1
+    assert_contains "brew install cmake"
+}
+
 doctor_changes_nothing() {
     update_env
     git -C "$FORK" fetch -q upstream
@@ -1349,7 +1366,7 @@ typeset -ga SCENARIOS=(
     update_full update_noop update_engine_only update_xcode_only update_verify_fails update_conflict_then_resume
     update_dirty_checkout update_wrong_branch update_offline update_recovers_interrupted_run update_refuses_second_run
     update_disables_upstream_push update_reverifies_older_sync update_retries_install update_gets_metal_toolchain
-    doctor_reads_upstream_floors doctor_changes_nothing status_reports_versions
+    doctor_reads_upstream_floors doctor_checks_only_cmake doctor_changes_nothing status_reports_versions
     update_after_adopted_sync_and_commit
     progress_wording progress_on_terminal progress_without_terminal progress_failed_step progress_health_check
 )

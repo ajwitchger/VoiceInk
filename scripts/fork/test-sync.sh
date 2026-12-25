@@ -6,11 +6,6 @@
 set -uo pipefail
 zmodload zsh/datetime
 
-if ! whence -p just >/dev/null 2>&1; then
-    print -u2 "test-sync.sh: 'just' is not installed or not on PATH (the script under test calls it)."
-    exit 2
-fi
-
 SRC="$(cd "$(dirname "${(%):-%x}")" && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/sync-test.XXXXXX")"
 t0="$EPOCHREALTIME"

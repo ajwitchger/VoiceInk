@@ -20,9 +20,8 @@ floor() {
     print -r -- "${3:-$2}"
 }
 
-for tool in git just cmake; do
-    if command -v "$tool" >/dev/null; then log_ok "$tool"; else problem "$tool is not installed." "brew install $tool"; fi
-done
+# The speech engine build needs cmake, which neither macOS nor Xcode includes.
+if command -v cmake >/dev/null; then log_ok "cmake"; else problem "cmake is not installed." "brew install cmake"; fi
 
 project="$(git -C "$REPO" show "$UPSTREAM_REF:VoiceInk.xcodeproj/project.pbxproj" 2>/dev/null || true)"
 building="$(git -C "$REPO" show "$UPSTREAM_REF:BUILDING.md" 2>/dev/null || true)"
